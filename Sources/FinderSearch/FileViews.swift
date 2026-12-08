@@ -26,13 +26,14 @@ struct FileClickActions: ViewModifier {
 struct FileIcon: View {
     let hit: Hit
     var allowFileAccess = true
+    var resolution: FileIconSize = .row
     @State private var image: NSImage?
     var body: some View {
-        Image(nsImage: image ?? FileIcons.shared.placeholder(hit, size: .row)).resizable()
-            .task(id: "\(allowFileAccess):\(hit.imageKey)") {
+        Image(nsImage: image ?? FileIcons.shared.placeholder(hit, size: resolution)).resizable()
+            .task(id: "\(allowFileAccess):\(hit.imageKey):\(resolution.rawValue)") {
                 image = nil
                 guard allowFileAccess, hit.metadataPending != true else { return }
-                guard let loaded = await FileIcons.shared.load(hit, size: .row) else { return }
+                guard let loaded = await FileIcons.shared.load(hit, size: resolution) else { return }
                 guard !Task.isCancelled else { return }
                 image = loaded
             }
@@ -172,6 +173,8 @@ struct GalleryBrowser<RowMenu: View>: View {
     @ObservedObject var model: SearchModel
     let select: (Hit) -> Void
     let rowMenu: (Hit) -> RowMenu
+    var thumbnailSize: Double = 64
+    var fontSize: Double = 12
     var body: some View {
         VStack(spacing: 0) {
             if let hit = model.selected ?? model.sortedHits.first {
@@ -188,7 +191,7 @@ struct GalleryBrowser<RowMenu: View>: View {
                         .fixedSize(); Spacer();
                     Text(hit.typeName).foregroundStyle(.secondary)
                 }.modifier(CutAppearance(path: hit.path))
-                    .font(.system(size: 12)).padding(.horizontal, 20).padding(.vertical, 8)
+                    .font(.system(size: fontSize)).padding(.horizontal, 20).padding(.vertical, 8)
             }
             Divider()
             ScrollViewReader { proxy in
@@ -196,10 +199,10 @@ struct GalleryBrowser<RowMenu: View>: View {
                     LazyHStack(spacing: 12) {
                         ForEach(model.sortedHits) { hit in
                             VStack(spacing: 5) {
-                                FileThumbnail(hit: hit, size: 64,
+                                FileThumbnail(hit: hit, size: thumbnailSize,
                                               allowFileAccess: model.allowsAutomaticFileReads(for: hit))
-                                FileNameLabel(model: model, hit: hit, centered: true).frame(
-                                    width: 100)
+                                FileNameLabel(model: model, hit: hit, centered: true, fontSize: fontSize)
+                                    .frame(width: max(thumbnailSize + 36, fontSize * 7))
                             }.modifier(CutAppearance(path: hit.path)).padding(7)
                                 .background(
                                     model.selection.contains(hit.path)
@@ -219,7 +222,7 @@ struct GalleryBrowser<RowMenu: View>: View {
                         }
                     }.scrollTargetLayout().padding(12)
                         .marqueeSelection(model: model, focusFiles: {})
-                }.frame(height: 115)
+                }.frame(height: thumbnailSize + max(51, 35 + ceil(fontSize * 1.33)))
                     .scrollPosition(id: $model.scrollAnchor)
                     .onReceive(model.selectionNavigation) { request in
                         proxy.scrollTo(request.path)
@@ -237,6 +240,7 @@ struct ColumnBrowser<RowMenu: View>: View {
     @ObservedObject var model: SearchModel
     let focusFiles: () -> Void
     let rowMenu: (Hit) -> RowMenu
+    var appearance = RowAppearance()
     @State private var columns: [FileColumn] = []
     @State private var lastNavigation: URL?
     var body: some View {
@@ -247,15 +251,17 @@ struct ColumnBrowser<RowMenu: View>: View {
                         VStack(spacing: 0) {
                             if model.loading && column.url == model.location && column.items.isEmpty
                             {
-                                FolderLoadingSkeleton(mode: .columns)
+                                FolderLoadingSkeleton(mode: .columns, rowHeight: appearance.height,
+                                                      rowIconSize: appearance.iconSize)
                             } else {
                                 ScrollView(.vertical) {
                                     LazyVStack(spacing: 0) {
-                                        ForEach(column.items) { hit in
+                                        ForEach(Array(column.items.enumerated()), id: \.element.id) { row, hit in
                                             HStack(spacing: 6) {
-                                                FileIcon(hit: hit, allowFileAccess: model.allowsAutomaticFileReads(for: hit))
-                                                    .frame(width: 16, height: 16)
-                                                FileNameLabel(model: model, hit: hit);
+                                                FileIcon(hit: hit, allowFileAccess: model.allowsAutomaticFileReads(for: hit),
+                                                         resolution: appearance.iconResolution)
+                                                    .frame(width: appearance.iconSize, height: appearance.iconSize)
+                                                FileNameLabel(model: model, hit: hit, fontSize: appearance.fontSize)
                                                 Spacer(minLength: 2);
                                                 if hit.isFolder {
                                                     Image(systemName: "chevron.right").font(
@@ -274,14 +280,14 @@ struct ColumnBrowser<RowMenu: View>: View {
                                                 ).modifier(
                                                     ColumnOpenGesture(hit: hit, model: model)
                                                 )
-                                                .frame(height: 24).padding(.horizontal, 8)
+                                                .frame(height: appearance.height).padding(.horizontal, 8)
                                                 .background(
                                                     columns.indices.contains(index)
                                                         && (model.selection.contains(hit.path)
                                                             || (column.url.path != model.location.path
                                                                 && columns[index].selected == hit.path))
                                                         ? Color.accentColor.opacity(0.22)
-                                                        : Color.clear
+                                                        : appearance.color(at: row)
                                                 )
                                                 .onTapGesture { pick(hit, at: index) }
                                                 .id(hit.path)
@@ -303,7 +309,7 @@ struct ColumnBrowser<RowMenu: View>: View {
                                             }
                                         }))
                             }
-                        }.frame(width: 235).id(column.id)
+                        }.frame(width: max(235, appearance.fontSize * 12 + appearance.iconSize)).id(column.id)
                         Divider()
                     }
                     if let hit = model.selected, !hit.isFolder {

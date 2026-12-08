@@ -5,6 +5,10 @@ import SwiftUI
 struct FolderLoadingSkeleton: View {
     let mode: FileViewMode
     var iconSize: Double = 64
+    var gridCellWidth: Double = 119
+    var gridSpacing: Double = 14
+    var rowHeight: Double = 24
+    var rowIconSize: Double = 16
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,21 +43,21 @@ struct FolderLoadingSkeleton: View {
         switch mode {
         case .list, .columns:
             let inset = mode == .list ? 18.0 : 12.0
-            for row in 0..<min(60, Int(size.height / 24) + 1) {
-                let y = Double(row) * 24
-                block(inset, y + 4, 16, 16)
+            for row in 0..<min(60, Int(size.height / rowHeight) + 1) {
+                let center = (Double(row) + 0.5) * rowHeight
+                block(inset, center - rowIconSize / 2, rowIconSize, rowIconSize)
                 let width = mode == .list ? 210.0 : max(40, size.width - 62)
-                block(inset + 24, y + 8, width * [0.8, 0.6, 0.95, 0.7][row % 4], 8)
+                block(inset + rowIconSize + 8, center - 4, width * [0.8, 0.6, 0.95, 0.7][row % 4], 8)
                 if mode == .list {
-                    block(318, y + 8, 112, 8)
-                    block(526, y + 8, 48, 8)
-                    block(588, y + 8, min(94, size.width - 600), 8)
+                    block(318, center - 4, 112, 8)
+                    block(526, center - 4, 48, 8)
+                    block(588, center - 4, min(94, size.width - 600), 8)
                 }
             }
         case .icons:
-            let count = max(1, Int((size.width - 36) / (iconSize + 69)))
-            let cell = max(iconSize + 55, (size.width - 36) / Double(count))
-            let height = iconSize + 72
+            let count = max(1, Int((size.width - 36 + gridSpacing) / (gridCellWidth + gridSpacing)))
+            let cell = max(gridCellWidth, (size.width - 36) / Double(count))
+            let height = iconSize + 58 + gridSpacing
             for row in 0..<min(12, Int(size.height / height) + 1) {
                 for column in 0..<count {
                     let x = 18.0 + Double(column) * cell + (cell - iconSize) / 2
@@ -65,14 +69,14 @@ struct FolderLoadingSkeleton: View {
             }
         case .gallery:
             let width = min(300, size.width * 0.5)
-            let height = min(240, max(60, size.height - 170))
+            let height = min(240, max(60, size.height - iconSize - 106))
             block(
-                (size.width - width) / 2, max(20, (size.height - 115 - height) / 2), width, height,
+                (size.width - width) / 2, max(20, (size.height - iconSize - 51 - height) / 2), width, height,
                 radius: 5)
-            for column in 0..<min(20, Int(size.width / 110) + 1) {
-                let x = 23.0 + Double(column) * 110
-                block(x, max(0, size.height - 100), 64, 64, radius: 5)
-                block(x - 8, max(0, size.height - 25), 80, 8)
+            for column in 0..<min(20, Int(size.width / (iconSize + 46)) + 1) {
+                let x = 23.0 + Double(column) * (iconSize + 46)
+                block(x, max(0, size.height - iconSize - 36), iconSize, iconSize, radius: 5)
+                block(x - 8, max(0, size.height - 25), iconSize + 16, 8)
             }
         }
     }

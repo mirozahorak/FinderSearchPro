@@ -11,15 +11,17 @@ import AppKit
     let newTab: (URL) -> Void
     var addFavorite: (URL) -> Void = { _ in }
     var refineSearch: ((SearchRefinement) -> Void)? = nil
+    var appearance = RowAppearance()
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView { makeView(coordinator: context.coordinator) }
     func makeView(coordinator: Coordinator) -> NSScrollView {
         let table = BrowserTable()
         table.delegate = coordinator; table.dataSource = coordinator
-        table.rowHeight = 24; table.usesAutomaticRowHeights = false
+        table.rowHeight = appearance.height; table.usesAutomaticRowHeights = false
         table.intercellSpacing = NSSize(width: 0, height: 0)
-        table.allowsMultipleSelection = true; table.usesAlternatingRowBackgroundColors = true
+        table.allowsMultipleSelection = true
+        table.usesAlternatingRowBackgroundColors = appearance.background == .alternating
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         for (key, title, width, minimum) in [
             ("name", "Name", 300.0, 180.0), ("modified", "Date Modified", 180.0, 145.0),
@@ -78,6 +80,7 @@ import AppKit
         private var displayedTab: UUID?
         private var displayedExtensions: Bool?
         private var displayedSearchMode: Bool?
+        private var displayedAppearance: RowAppearance?
         init(_ parent: FileList) { self.parent = parent }
         func update() {
             guard let table else { return }
@@ -122,8 +125,14 @@ import AppKit
             table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier("where"))?.isHidden =
                 !parent.model.isSearch
             if items != next || displayedExtensions != parent.showExtensions
-                || displayedSearchMode != parent.model.isSearch
+                || displayedSearchMode != parent.model.isSearch || displayedAppearance != parent.appearance
             {
+                if displayedAppearance != parent.appearance {
+                    if table.rowHeight != parent.appearance.height { restoredRoute = nil }
+                    table.rowHeight = parent.appearance.height
+                    table.usesAlternatingRowBackgroundColors = parent.appearance.background == .alternating
+                    displayedAppearance = parent.appearance
+                }
                 displayedExtensions = parent.showExtensions
                 displayedSearchMode = parent.model.isSearch
                 items = next;
@@ -188,6 +197,16 @@ import AppKit
             if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
         }
         func numberOfRows(in tableView: NSTableView) -> Int { items.count }
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            guard parent.appearance.background == .tinted else { return nil }
+            let id = NSUserInterfaceItemIdentifier("tintedFileRow")
+            let view = tableView.makeView(withIdentifier: id, owner: self) as? TintedFileRow
+                ?? TintedFileRow()
+            view.identifier = id
+            view.tint = row.isMultiple(of: 2) ? nil : parent.appearance.tintOverlay
+            return view
+        }
+
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int)
             -> NSView?
         {
@@ -212,16 +231,21 @@ import AppKit
             case "kind": cell.textField?.stringValue = hit.typeName
             default: cell.textField?.stringValue = hit.parent
             }
-            cell.textField?.textColor = key == "name" ? .labelColor : .secondaryLabelColor
+            let appearance = parent.appearance
+            cell.textField?.font = .systemFont(ofSize: appearance.fontSize)
+            cell.textField?.textColor = key == "name" || appearance.emphasizeDetails
+                ? .labelColor : .secondaryLabelColor
             cell.textField?.alignment = key == "size" ? .right : .left
             if key == "name" {
+                cell.setIconSize(appearance.iconSize)
+                let resolution = appearance.iconResolution
                 let canRead = parent.model.allowsAutomaticFileReads(for: hit)
                 cell.tagView?.configure(canRead ? hit.url : nil)
-                cell.imageView?.image = FileIcons.shared.placeholder(hit, size: .row)
+                cell.imageView?.image = FileIcons.shared.placeholder(hit, size: resolution)
                 cell.iconTask?.cancel()
                 guard canRead else { cell.iconTask = nil; return cell }
                 cell.iconTask = Task { @MainActor [weak cell] in
-                    guard let icon = await FileIcons.shared.load(hit, size: .row) else { return }
+                    guard let icon = await FileIcons.shared.load(hit, size: resolution) else { return }
                     guard !Task.isCancelled, let cell, cell.path == hit.path else { return }
                     cell.imageView?.image = icon
                 }
@@ -422,10 +446,23 @@ import AppKit
         return menuProvider?(row(at: point))
     }
 }
+private final class TintedFileRow: NSTableRowView {
+    var tint: NSColor? { didSet { needsDisplay = true } }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        if let tint, !isSelected {
+            tint.setFill()
+            NSBezierPath(rect: dirtyRect).fill()
+        }
+    }
+}
+
 @MainActor final class FileCell: NSTableCellView {
     var path = ""
     var iconTask: Task<Void, Never>?
     private(set) var tagView: FileTagView?
+    private var iconDimensions: [NSLayoutConstraint] = []
     init(identifier: NSUserInterfaceItemIdentifier, withIcon: Bool) {
         super.init(frame: .zero); self.identifier = identifier
         let text = RenameTextField(labelWithString: ""); text.font = .systemFont(ofSize: 12);
@@ -437,11 +474,11 @@ import AppKit
             let icon = NSImageView(); icon.translatesAutoresizingMaskIntoConstraints = false;
             icon.imageScaling = .scaleProportionallyUpOrDown
             imageView = icon; addSubview(icon)
-            NSLayoutConstraint.activate([
+            iconDimensions = [icon.widthAnchor.constraint(equalToConstant: 16),
+                              icon.heightAnchor.constraint(equalToConstant: 16)]
+            NSLayoutConstraint.activate(iconDimensions + [
                 icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
                 icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-                icon.widthAnchor.constraint(equalToConstant: 16),
-                icon.heightAnchor.constraint(equalToConstant: 16),
             ])
             leading = icon.trailingAnchor
         }
@@ -461,6 +498,9 @@ import AppKit
             text.trailingAnchor.constraint(equalTo: trailing, constant: -8),
             text.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+    }
+    func setIconSize(_ size: Double) {
+        for constraint in iconDimensions where constraint.constant != size { constraint.constant = size }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { iconTask?.cancel() }

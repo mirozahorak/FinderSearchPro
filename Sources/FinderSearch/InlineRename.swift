@@ -88,17 +88,20 @@ import AppKit
 private struct RenameField: NSViewRepresentable {
     let hit: Hit
     let alignment: NSTextAlignment
+    let fontSize: Double
     let commit: (String) -> Bool
     let cancel: () -> Void
 
     func makeNSView(context: Context) -> RenameTextField {
         let field = RenameTextField(string: hit.name)
-        field.font = .systemFont(ofSize: 12); field.alignment = alignment
+        field.font = .systemFont(ofSize: fontSize); field.alignment = alignment
         field.lineBreakMode = .byClipping; field.maximumNumberOfLines = 1
         field.begin(hit, commit: commit, cancel: cancel)
         return field
     }
-    func updateNSView(_ field: RenameTextField, context: Context) {}
+    func updateNSView(_ field: RenameTextField, context: Context) {
+        field.font = .systemFont(ofSize: fontSize)
+    }
     static func dismantleNSView(_ field: RenameTextField, coordinator: ()) {
         // SwiftUI can replace its hosting view during a focus transition. The
         // replacement editor retains the session; teardown must not cancel it.
@@ -112,18 +115,19 @@ struct FileNameLabel: View {
     let hit: Hit
     var lineLimit = 1
     var centered = false
+    var fontSize: Double = 12
 
     var body: some View {
         if model.renaming?.path == hit.path {
             RenameField(
-                hit: hit, alignment: centered ? .center : .left,
+                hit: hit, alignment: centered ? .center : .left, fontSize: fontSize,
                 commit: { model.commitRename($0) }, cancel: { model.cancelRename() }
             )
-            .frame(height: 20)
+            .frame(height: max(20, fontSize * 1.4))
         } else {
             HStack(spacing: 4) {
                 Text(hit.displayName(showExtensions: showExtensions))
-                    .font(.system(size: 12)).lineLimit(lineLimit)
+                    .font(.system(size: fontSize)).lineLimit(lineLimit)
                     .multilineTextAlignment(centered ? .center : .leading)
                 FileTagIndicators(url: model.allowsAutomaticFileReads(for: hit) ? hit.url : nil)
                     .fixedSize()

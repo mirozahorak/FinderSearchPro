@@ -192,7 +192,8 @@ struct BrowserView: View {
     @State private var fileNavigationActive = false
     @State private var keyMonitor: Any?
     @State private var browserWindow: NSWindow?
-    @State private var iconSize: Double = 64
+    private var appearance = BrowserAppearance()
+    private var iconSize: Double { appearance.gridIconSize }
     @State private var gridColumns = 5
     @State private var showFilters = false
     @State private var smartFolderDraft: SmartFolder?
@@ -474,10 +475,13 @@ struct BrowserView: View {
     }
     @ViewBuilder private var fileContent: some View {
         if model.viewMode == .columns && model.canWriteHere {
-            ColumnBrowser(model: model, focusFiles: { focusFiles() }, rowMenu: rowActions).id(
-                model.id)
+            ColumnBrowser(model: model, focusFiles: { focusFiles() }, rowMenu: rowActions,
+                          appearance: appearance.rows).id(model.id)
         } else if (model.loading || model.searching) && model.sortedHits.isEmpty {
-            FolderLoadingSkeleton(mode: model.viewMode, iconSize: iconSize)
+            FolderLoadingSkeleton(mode: model.viewMode,
+                                  iconSize: model.viewMode == .gallery ? appearance.galleryIconSize : iconSize,
+                                  gridCellWidth: appearance.gridCellWidth, gridSpacing: appearance.gridSpacing,
+                                  rowHeight: appearance.rows.height, rowIconSize: appearance.rowIconSize)
         } else if model.sortedHits.isEmpty {
             ContentUnavailableView {
                 Label(
@@ -495,7 +499,9 @@ struct BrowserView: View {
             case .columns:
                 fileTable
             case .gallery:
-                GalleryBrowser(model: model, select: select, rowMenu: rowActions).id(model.id)
+                GalleryBrowser(model: model, select: select, rowMenu: rowActions,
+                               thumbnailSize: appearance.galleryIconSize, fontSize: appearance.tileFontSize)
+                    .id(model.id)
             }
         }
     }
@@ -504,18 +510,21 @@ struct BrowserView: View {
             iconScroll(minHeight: geometry.size.height)
                 .onAppear { updateColumns(geometry.size.width) }
                 .onChange(of: geometry.size.width) { _, width in updateColumns(width) }
-                .onChange(of: iconSize) { _, _ in updateColumns(geometry.size.width) }
+                .onChange(of: appearance.gridCellWidth + appearance.gridSpacing) { _, _ in
+                    updateColumns(geometry.size.width)
+                }
         }
     }
     private func updateColumns(_ width: Double) {
-        gridColumns = max(1, Int((width - 36) / (iconSize + 69)))
+        gridColumns = max(1, Int((width - 36 + appearance.gridSpacing)
+            / (appearance.gridCellWidth + appearance.gridSpacing)))
     }
     private func iconScroll(minHeight: Double) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: iconSize + 55), spacing: 14)],
-                    alignment: .leading, spacing: 18
+                    columns: [GridItem(.adaptive(minimum: appearance.gridCellWidth), spacing: appearance.gridSpacing)],
+                    alignment: .leading, spacing: appearance.gridSpacing + 4
                 ) {
                     ForEach(model.sortedHits) { hit in iconCell(hit) }
                 }.scrollTargetLayout().padding(18)
@@ -532,8 +541,10 @@ struct BrowserView: View {
         VStack(spacing: 6) {
             FileThumbnail(hit: hit, size: iconSize, allowFileAccess: model.allowsAutomaticFileReads(for: hit)).frame(
                 width: iconSize + 10, height: iconSize + 10)
-            FileNameLabel(model: model, hit: hit, lineLimit: 2, centered: true)
-                .frame(height: 32, alignment: .top)
+            FileNameLabel(model: model, hit: hit, lineLimit: appearance.gridNameLines,
+                          centered: true, fontSize: appearance.tileFontSize)
+                .frame(height: ceil(appearance.tileFontSize * 1.33) * Double(appearance.gridNameLines),
+                       alignment: .top)
         }
         .modifier(CutAppearance(path: hit.path))
         .padding(6).frame(maxWidth: .infinity)
@@ -554,7 +565,7 @@ struct BrowserView: View {
     private var fileTable: some View {
         FileList(
             model: model, focusFiles: focusFiles, newTab: { workspace.newTab($0) },
-            addFavorite: { workspace.addFavorite($0) }, refineSearch: refineSearch)
+            addFavorite: { workspace.addFavorite($0) }, refineSearch: refineSearch, appearance: appearance.rows)
     }
     private var pathBar: some View {
         VStack(spacing: 0) {
@@ -616,7 +627,7 @@ struct BrowserView: View {
             Spacer()
             if model.viewMode == .icons {
                 Image(systemName: "square").font(.system(size: 8));
-                Slider(value: $iconSize, in: 40...96).frame(width: 100).accessibilityLabel(
+                Slider(value: appearance.$gridIconSize, in: 24...144).frame(width: 100).accessibilityLabel(
                     "Icon Size");
                 Image(systemName: "square").font(.system(size: 13))
             }

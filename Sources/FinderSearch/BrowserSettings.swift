@@ -56,8 +56,16 @@ struct BrowserSettings: View {
     @AppStorage(BrowserPreferences.restoreKey) private var restore = true
 
     var body: some View {
+        TabView {
+            general.tabItem { Label("General", systemImage: "gearshape") }
+            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintbrush") }
+        }
+        .frame(width: 550, height: 610)
+    }
+
+    private var general: some View {
         Form {
-            Section("Appearance") {
+            Section("Browser") {
                 Picker("Default view", selection: $view) {
                     ForEach(FileViewMode.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
@@ -82,7 +90,6 @@ struct BrowserSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 385)
     }
 
     private func folderRow(_ title: String, path: String, choose: @escaping () -> Void) -> some View {
