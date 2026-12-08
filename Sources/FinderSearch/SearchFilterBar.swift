@@ -6,6 +6,7 @@ struct SearchFilterBar: View {
     let savedFolder: SmartFolder?
     let saveNew: () -> Void
     let updateSaved: () -> Void
+    let expand: () -> Void
     @State private var ruleListHeight: CGFloat = 0
 
     private var scopeTitle: String {
@@ -72,8 +73,11 @@ struct SearchFilterBar: View {
 
             if expanded {
                 Divider()
-                Toggle("Include Package and App Container Contents", isOn: $model.filters.includeContainerContents)
-                    .help("Search inside app bundles, other packages, and app-data containers where indexed.")
+                HStack(spacing: 16) {
+                    Toggle("Show Hidden Files", isOn: $model.showHidden)
+                    Toggle("Include Package and App Container Contents", isOn: $model.filters.includeContainerContents)
+                        .help("Search inside app bundles, other packages, and app-data containers where indexed.")
+                }
                 ScrollView {
                     SearchRuleGroupEditor(group: $model.filters.group)
                         .padding(.trailing, 4)
@@ -92,6 +96,8 @@ struct SearchFilterBar: View {
                 {
                     Button("Clear Filters") { model.clearSearchFilters() }
                 }
+            } else if !model.filters.isEmpty || model.filters.includeContainerContents || model.showHidden {
+                filterSummary
             }
         }
         .font(.system(size: 12))
@@ -99,6 +105,58 @@ struct SearchFilterBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color(nsColor: .controlBackgroundColor))
+    }
+
+    private var filterSummary: some View {
+        HStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    let group = model.filters.group
+                    if !group.isEmpty {
+                        Text("Match \(group.mode.rawValue.lowercased())")
+                            .foregroundStyle(.secondary)
+                        ForEach(group.conditions.filter(\.isActive)) { condition in
+                            filterChip(condition.summary)
+                        }
+                    }
+                    if model.showHidden { filterChip("Hidden Files") }
+                    if model.filters.includeContainerContents { filterChip("Package and Container Contents") }
+                }
+            }
+            Button("Edit Filters", action: expand)
+        }
+    }
+
+    private func filterChip(_ title: String) -> some View {
+        Text(title)
+            .lineLimit(1)
+            .frame(maxWidth: 250, alignment: .leading)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(.quaternary, in: Capsule())
+            .help(title)
+    }
+}
+
+private extension SearchCondition {
+    var summary: String {
+        switch self {
+        case .group(let group):
+            let count = group.conditions.filter(\.isActive).count
+            return "\(group.mode.rawValue) of \(count)"
+        case .rule(let rule):
+            let attribute = rule.field == .metadata
+                ? (rule.spotlightPreset?.title ?? rule.spotlightKey ?? rule.field.title)
+                : rule.field.title
+            var value = rule.comparison.usesDatePicker
+                ? rule.date.formatted(date: .abbreviated, time: .omitted) : rule.text
+            if rule.comparison == .withinDays {
+                value += value == "1" ? " day" : " days"
+            } else if let unit = rule.spotlightPreset?.unit {
+                value += " " + unit
+            }
+            return "\(attribute) \(rule.comparison.rawValue) \(value)"
+        }
     }
 }
 

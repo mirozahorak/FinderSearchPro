@@ -204,6 +204,10 @@ struct BrowserView: View {
     private var activeSmartFolder: SmartFolder? {
         smartFolders.folders.first { $0.id == model.smartFolderID }
     }
+    private var hasActiveFilters: Bool {
+        !model.filters.isEmpty || !model.fileType.isEmpty
+            || model.filters.includeContainerContents || model.showHidden
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -228,7 +232,8 @@ struct BrowserView: View {
                 if model.isSearch || showFilters {
                     SearchFilterBar(
                         model: model, expanded: showFilters, savedFolder: activeSmartFolder,
-                        saveNew: saveSmartFolder, updateSaved: updateSmartFolder)
+                        saveNew: saveSmartFolder, updateSaved: updateSmartFolder,
+                        expand: { showFilters = true })
                 }
                 if let error = model.error {
                     HStack {
@@ -269,9 +274,11 @@ struct BrowserView: View {
                 }
                 ToolbarItem {
                     Button { showFilters.toggle() } label: {
-                        Label("Filters", systemImage: model.filters.isEmpty
-                              ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                    }.help(showFilters ? "Hide Filters" : "Show Filters")
+                        Label("Filters", systemImage: hasActiveFilters
+                              ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    }
+                    .help(showFilters ? "Hide Filters" : "Show Filters")
+                    .accessibilityValue(hasActiveFilters ? "Filters active" : "No filters")
                 }
                 ToolbarItem {
                     ViewModePicker(selection: $model.viewMode)

@@ -140,6 +140,8 @@ not intentionally download cloud file contents.
   Control-click a search result and choose **Refine Search** to keep its
   extension, narrow to its enclosing folder, or exclude that folder and its
   subfolders. The shortcut adds a rule to the current search.
+  Active rules and visibility options remain visible when the editor is
+  collapsed. Click **Edit Filters** to reopen them.
   Search hides dot-prefixed items and folder contents unless you turn on
   **Show Hidden Files**. Under **Filters**, enable **Include Package and App
   Container Contents** to find indexed files inside app bundles, other packages,
