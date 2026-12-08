@@ -13,7 +13,7 @@ final class SearchCriteriaTests: XCTestCase {
         XCTAssertEqual(request["in"] as? String, "/Volumes/Projects")
         XCTAssertEqual(request["type"] as? String, "doc")
         XCTAssertEqual(request["glob"] as? [String],
-                       ["/**/Contracts \\[EU\\]/**/*.docx", "/{**/Clients/2026,Clients/2026}**"]
+                       ["/**/Contracts \\[EU\\]/**/*.docx", "/{**/Clients/2026,Clients/2026}*/**/*"]
                            + SearchCriteria.containerExclusions + SearchCriteria.hiddenExclusions)
         XCTAssertEqual(request["limit"] as? Int, 500)
     }
@@ -155,7 +155,25 @@ final class SearchCriteriaTests: XCTestCase {
         XCTAssertNil(folder.sort)
         XCTAssertNil(folder.ascending)
         XCTAssertEqual(folder.criteria.filters.group.conditions.count, 3)
-        XCTAssertEqual(folder.criteria.filters.globs, ["/**/Contracts/**/*.docx", "/**2026**"])
+        XCTAssertEqual(folder.criteria.filters.globs, ["/**/Contracts/**/*.docx", "/**2026*/**/*"])
+    }
+
+    func testPathRulesMatchTheFullParentPathAndNeverTheResultName() throws {
+        let file = Hit(path: "/Clients/2026/report.pdf", kind: "file", size: 0, mtime: 0, score: 0)
+        let folder = Hit(path: "/Clients/2026/Archive", kind: "dir", size: 0, mtime: 0, score: 0)
+        let rootFile = Hit(path: "/report.pdf", kind: "file", size: 0, mtime: 0, score: 0)
+        func pathRule(_ comparison: SearchRuleOperator, _ value: String) throws -> (Hit) -> Bool {
+            try XCTUnwrap(SearchRule(field: .path, comparison: comparison, value: value)
+                .predicate(now: Date(), calendar: .current))
+        }
+
+        XCTAssertFalse(try pathRule(.contains, "report")(file))
+        XCTAssertTrue(try pathRule(.doesNotContain, "report")(file))
+        XCTAssertTrue(try pathRule(.endsWith, "/2026")(file))
+        XCTAssertTrue(try pathRule(.is, "/Clients/2026")(file))
+        XCTAssertFalse(try pathRule(.contains, "Archive")(folder))
+        XCTAssertTrue(try pathRule(.is, "/")(rootFile))
+        XCTAssertTrue(SearchFilters(pathContains: "/").globs.isEmpty)
     }
 
     func testRuleSearchContinuesPastPagesWithNoMatches() async throws {

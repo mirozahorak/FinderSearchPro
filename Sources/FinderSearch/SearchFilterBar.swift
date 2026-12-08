@@ -202,7 +202,7 @@ private struct SearchRuleEditor: View {
                     updated.value = field == .kind ? SearchResultKind.file.rawValue : ""
                     rule = updated
                 })) {
-                ForEach(SearchRuleField.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(SearchRuleField.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .labelsHidden()
         }

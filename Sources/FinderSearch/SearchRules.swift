@@ -30,6 +30,7 @@ enum SearchRuleField: String, Codable, CaseIterable {
     }
 
     var preferredOperator: SearchRuleOperator { self == .enclosingFolder ? .is : operators[0] }
+    var title: String { self == .path ? "Parent Path" : rawValue }
 
     var usesSpotlight: Bool { self == .created || self == .lastOpened || self == .tags || self == .metadata }
 }
@@ -189,9 +190,9 @@ struct SearchRule: Codable, Equatable, Identifiable {
             switch field {
             case .name: return matches(hit.name) != negate
             case .fileExtension: return matches(hit.url.pathExtension) != negate
-            case .path: return matches(hit.path) != negate
+            case .path: return matches(hit.parentPath) != negate
             case .enclosingFolder:
-                let folders = hit.path.split(separator: "/").dropLast()
+                let folders = hit.parentPath.split(separator: "/")
                 return folders.contains { matches(String($0)) } != negate
             default: return false
             }

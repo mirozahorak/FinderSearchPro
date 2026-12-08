@@ -58,10 +58,11 @@ struct SearchFilters: Codable, Equatable {
             let suffix = ext.isEmpty ? "" : ".\(Self.literal(ext))"
             result.append(prefix + "*" + suffix)
         }
-        if path.hasPrefix("/") {
-            result.append("/{**\(Self.literal(path)),\(Self.literal(String(path.dropFirst())))}**")
-        } else if !path.isEmpty {
-            result.append("/**\(Self.literal(path))**")
+        // The slash after the matched text keeps the last component out of Path rules.
+        if !path.isEmpty && path != "/" {
+            let literal = Self.literal(path)
+            let prefix = path.hasPrefix("/") ? "{**\(literal),\(Self.literal(String(path.dropFirst())))}" : "**\(literal)"
+            result.append("/\(prefix)*/**/*")
         }
         return result
     }

@@ -129,8 +129,9 @@ not intentionally download cloud file contents.
   debounce, IPC, and rendering.
   Click **Filters** to add rules and nested **All**, **Any**, or **None** groups.
   For example, match **All** of **Extension is** `docx`, **Enclosing Folder is**
-  `Contracts`, and **Path contains** `Clients/2026`. The filename field is
-  optional. You can also filter by name, kind, size, and date modified.
+  `Contracts`, and **Parent Path contains** `Clients/2026`. Parent Path
+  compares the enclosing folder's full path. Use **Name** for the item's
+  filename. You can also filter by kind, size, and date modified.
   Date created, date last opened, Finder tags, and **Spotlight Attribute**
   use the system metadata index. Choose a described preset such as **Authors**,
   **Indexed Text**, **Page Count**, or **Pixel Width**. Each preset offers

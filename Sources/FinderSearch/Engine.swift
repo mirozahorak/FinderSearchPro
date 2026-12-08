@@ -17,8 +17,9 @@ struct Hit: Decodable, Identifiable, Hashable {
     var url: URL { URL(fileURLWithPath: path, isDirectory: kind == "dir") }
     var name: String { (path as NSString).lastPathComponent }
     var imageKey: String { path + ":" + String(mtime) + ":" + String(metadataPending == true) }
+    var parentPath: String { (path as NSString).deletingLastPathComponent }
     var parent: String {
-        (path as NSString).deletingLastPathComponent.replacingOccurrences(
+        parentPath.replacingOccurrences(
             of: NSHomeDirectory(), with: "~", options: .anchored)
     }
 }
