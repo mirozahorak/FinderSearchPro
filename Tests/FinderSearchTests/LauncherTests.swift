@@ -5,6 +5,16 @@ import XCTest
 @testable import FinderSearch
 
 final class LauncherTests: XCTestCase {
+    func testPanelPlacementReservesRoomBelowTheSameSearchField() {
+        let screen = CGRect(x: -520, y: 80, width: 520, height: 480)
+        let initial = LauncherView.panelFrame(on: screen)
+        let expanded = LauncherView.panelFrame(on: screen, height: LauncherView.maximumHeight)
+
+        XCTAssertEqual(initial.midX, screen.midX)
+        XCTAssertEqual(initial.maxY, expanded.maxY)
+        XCTAssertTrue(screen.insetBy(dx: 12, dy: 12).contains(expanded))
+    }
+
     @MainActor func testPanelFocusesSearchAndHandsOffTheTypedQuery() throws {
         let application = NSApplication.shared
         let launcher = LauncherController()

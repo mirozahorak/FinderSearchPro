@@ -64,8 +64,7 @@ struct BrowserWindowRequest: Codable, Hashable {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
             ?? NSScreen.main
         if let frame = screen?.visibleFrame {
-            panel.setFrameTopLeftPoint(NSPoint(
-                x: frame.midX - LauncherView.width / 2, y: frame.maxY - frame.height * 0.21))
+            panel.setFrame(LauncherView.panelFrame(on: frame), display: false)
         }
         panel.makeKeyAndOrderFront(nil)
         panel.contentView?.layoutSubtreeIfNeeded()
@@ -133,11 +132,12 @@ struct BrowserWindowRequest: Codable, Hashable {
     private func makePanel() -> LauncherPanel {
         let panel = LauncherPanel(
             contentRect: NSRect(x: 0, y: 0, width: LauncherView.width, height: LauncherView.inputHeight),
-            styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         panel.title = "FinderSearch Launcher"
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.level = .floating
@@ -163,9 +163,10 @@ struct BrowserWindowRequest: Codable, Hashable {
             showAll: { [weak self] in self?.showAll() },
             resize: { [weak panel] height in
                 guard let panel else { return }
-                let top = NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
-                panel.setContentSize(NSSize(width: LauncherView.width, height: height))
-                panel.setFrameTopLeftPoint(top)
+                var frame = panel.frame
+                frame.origin.y = frame.maxY - height
+                frame.size.height = height
+                panel.setFrame(frame, display: panel.isVisible)
             }))
         host.sizingOptions = []
         panel.contentView = host

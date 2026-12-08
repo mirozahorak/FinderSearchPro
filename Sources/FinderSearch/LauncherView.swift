@@ -6,6 +6,16 @@ struct LauncherView: View {
     static let inputHeight: CGFloat = 60
     private static let rowHeight: CGFloat = 46
     private static let footerHeight: CGFloat = 44
+    private static let visibleRows = 6
+    static let maximumHeight = inputHeight + 2 + CGFloat(visibleRows) * rowHeight + footerHeight
+
+    static func panelFrame(on screen: CGRect, height: CGFloat = inputHeight) -> CGRect {
+        let margin: CGFloat = 12
+        let panelWidth = min(width, max(1, screen.width - 2 * margin))
+        let preferredTop = screen.maxY - screen.height / 3 + inputHeight / 2
+        let top = min(screen.maxY - margin, max(preferredTop, screen.minY + maximumHeight + margin))
+        return CGRect(x: screen.midX - panelWidth / 2, y: top - height, width: panelWidth, height: height)
+    }
 
     @ObservedObject var model: LauncherModel
     @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
@@ -14,7 +24,7 @@ struct LauncherView: View {
     let showAll: () -> Void
     let resize: (CGFloat) -> Void
 
-    private var resultHeight: CGFloat { CGFloat(min(6, model.results.count)) * Self.rowHeight }
+    private var resultHeight: CGFloat { CGFloat(min(Self.visibleRows, model.results.count)) * Self.rowHeight }
     private var height: CGFloat {
         Self.inputHeight + (resultHeight > 0 ? 1 + resultHeight : 0)
             + (model.query.isEmpty ? 0 : 1 + Self.footerHeight)
@@ -25,7 +35,8 @@ struct LauncherView: View {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").font(.title2).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                LauncherInput(field: field).frame(height: 32)
+                LauncherInput(field: field)
+                    .frame(height: field.intrinsicContentSize.height)
             }
             .padding(.horizontal, 20)
             .frame(height: Self.inputHeight)
@@ -63,8 +74,10 @@ struct LauncherView: View {
                 .frame(height: Self.footerHeight)
             }
         }
-        .frame(width: Self.width, height: height)
-        .background(.regularMaterial)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(.regularMaterial, in: .rect(cornerRadius: 16))
+        .clipShape(.rect(cornerRadius: 16))
         .onChange(of: height, initial: true) { _, newHeight in resize(newHeight) }
     }
 
