@@ -502,6 +502,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
         metadataObservers.forEach(NotificationCenter.default.removeObserver)
         metadataObservers = []
         let folder = location, hidden = showHidden, criteria = searchCriteria
+        let excludeSystemDirectories = BrowserPreferences.excludeSystemDirectories()
         let recent = route == "recents" && !isSearch
         loading = !searchingNow && !cached; searching = searchingNow
         searchDebouncing = searchingNow && !immediate
@@ -516,8 +517,8 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
                     searchDebouncing = false
                     let reply = try await (recent
                         ? SearchCriteria(query: "mtime:<30d kind:file", scope: NSHomeDirectory())
-                            .search(using: engine, limit: 1000)
-                        : criteria.search(using: engine, limit: 500))
+                            .search(using: engine, limit: 1_000, excludeSystemDirectories: excludeSystemDirectories)
+                        : criteria.search(using: engine, limit: 500, excludeSystemDirectories: excludeSystemDirectories))
                     guard reply.ok else {
                         throw Engine.Failure.message(reply.error ?? "Search failed")
                     }

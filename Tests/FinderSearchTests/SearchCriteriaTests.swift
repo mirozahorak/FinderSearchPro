@@ -14,7 +14,8 @@ final class SearchCriteriaTests: XCTestCase {
         XCTAssertEqual(request["type"] as? String, "doc")
         XCTAssertEqual(request["glob"] as? [String],
                        ["/**/Contracts \\[EU\\]/**/*.docx", "/{**/Clients/2026,Clients/2026}*/**/*"]
-                           + SearchCriteria.containerExclusions + SearchCriteria.hiddenExclusions)
+                           + SearchCriteria.containerExclusions + SearchCriteria.hiddenExclusions
+                           + SystemSearchDirectories.exclusions(in: criteria.scope))
         XCTAssertEqual(request["limit"] as? Int, 500)
     }
 
@@ -37,7 +38,9 @@ final class SearchCriteriaTests: XCTestCase {
         XCTAssertEqual(model.resultGrouping, .project)
         await fulfillment(of: [sent], timeout: 2)
         let captured = await engine.filters
-        XCTAssertEqual(captured, criteria.request(limit: 1_000)["glob"] as? [String])
+        let expected = criteria.request(limit: 1_000,
+                                        excludeSystemDirectories: BrowserPreferences.excludeSystemDirectories())
+        XCTAssertEqual(captured, expected["glob"] as? [String])
 
         model.filters = SearchFilters()
         XCTAssertFalse(model.isSearch)
@@ -109,17 +112,47 @@ final class SearchCriteriaTests: XCTestCase {
 
     func testPackageContentsAndHiddenItemsHaveIndependentSearchOptions() throws {
         var criteria = SearchCriteria(query: "Info")
-        XCTAssertEqual(criteria.request(limit: 16)["glob"] as? [String],
+        XCTAssertEqual(criteria.request(limit: 16, excludeSystemDirectories: false)["glob"] as? [String],
                        SearchCriteria.containerExclusions + SearchCriteria.hiddenExclusions)
 
         criteria.filters.includeContainerContents = true
-        XCTAssertEqual(criteria.request(limit: 16)["glob"] as? [String], SearchCriteria.hiddenExclusions)
+        XCTAssertEqual(criteria.request(limit: 16, excludeSystemDirectories: false)["glob"] as? [String],
+                       SearchCriteria.hiddenExclusions)
 
         criteria.showHidden = true
-        XCTAssertNil(criteria.request(limit: 16)["glob"])
+        XCTAssertNil(criteria.request(limit: 16, excludeSystemDirectories: false)["glob"])
+        XCTAssertEqual(criteria.request(limit: 16)["glob"] as? [String], SystemSearchDirectories.exclusions(in: ""))
 
         criteria.filters.includeContainerContents = false
-        XCTAssertEqual(criteria.request(limit: 16)["glob"] as? [String], SearchCriteria.containerExclusions)
+        XCTAssertEqual(criteria.request(limit: 16, excludeSystemDirectories: false)["glob"] as? [String],
+                       SearchCriteria.containerExclusions)
+    }
+
+    func testSystemExclusionsAreOnByDefaultAndUseAnExplicitFolderScope() throws {
+        let suite = "FinderSearch.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(BrowserPreferences.excludeSystemDirectories(defaults))
+        defaults.set(false, forKey: BrowserPreferences.excludeSystemDirectoriesKey)
+        XCTAssertFalse(BrowserPreferences.excludeSystemDirectories(defaults))
+
+        let global = SystemSearchDirectories.exclusions(in: "")
+        XCTAssertTrue(global.contains { $0.hasPrefix("!/Users/*/Library/") })
+        XCTAssertTrue(global.contains { $0.contains("{Library,System/Library,") })
+        XCTAssertFalse(SystemSearchDirectories.exclusions(in: "/Library/Logs").contains {
+            $0.contains("{Library,System/Library,")
+        })
+        XCTAssertTrue(SystemSearchDirectories.exclusions(in: "/LibraryBackup").contains {
+            $0.contains("{Library,System/Library,")
+        })
+        XCTAssertFalse(SystemSearchDirectories.exclusions(in: "/Users/example/Library/Caches").contains {
+            $0.hasPrefix("!/Users/*/Library/")
+        })
+        XCTAssertEqual(SystemSearchDirectories.exclusions(in: "/var/folders"),
+                       SystemSearchDirectories.exclusions(in: "/private/var/folders"))
+        XCTAssertFalse(SystemSearchDirectories.exclusions(in: "/var/folders").contains {
+            $0.contains("/private/var") || $0.contains(",private/var")
+        })
     }
 
     func testNestedAllAnyAndNoneGroupsMatchIndexedResults() throws {

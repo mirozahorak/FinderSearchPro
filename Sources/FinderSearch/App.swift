@@ -201,6 +201,7 @@ struct BrowserView: View {
     @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
     @AppStorage(BrowserPreferences.searchScopeKey) private var preferredSearchScope = ""
     @AppStorage(BrowserPreferences.searchFolderKey) private var preferredSearchFolder = ""
+    @AppStorage(BrowserPreferences.excludeSystemDirectoriesKey) private var excludeSystemDirectories = true
     @AppStorage(ResultGroupingPreferences.projectsKey) private var projectFolders = Data()
     private let tags = SidebarTags.values
     private var activeSmartFolder: SmartFolder? {
@@ -378,6 +379,11 @@ struct BrowserView: View {
         }
         .onChange(of: preferredSearchScope) { _, _ in refreshDefaultScope() }
         .onChange(of: preferredSearchFolder) { _, _ in refreshDefaultScope() }
+        .onChange(of: excludeSystemDirectories) { _, _ in
+            for tab in workspace.tabs where tab.isSearch || tab.route == "recents" {
+                tab.schedule(immediate: true)
+            }
+        }
         .onChange(of: projectFolders) { _, _ in
             for tab in workspace.tabs where tab.resultGrouping == .project { tab.refreshResultGroups() }
         }

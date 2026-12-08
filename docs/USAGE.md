@@ -99,6 +99,15 @@ folders that the provider has not made available locally may not be enumerable;
 make the folder available offline in the provider and search again. Indexing does
 not intentionally download cloud file contents.
 
+### System directories in search
+
+**Settings → Search → Exclude System Directories** is on by default for FinderSearch
+and the Option–Space launcher. It filters out system libraries, temporary directories,
+and common Library folders for app support, caches, logs, and developer data.
+Cloud-provider folders and iCloud Drive remain searchable wherever they are indexed.
+Choose an excluded folder as your search location to search it directly, or turn the
+setting off to include system directories in broader searches.
+
 ## Usage
 
 - **Menu bar:** FinderSearch starts without a Dock icon. Its magnifying glass in

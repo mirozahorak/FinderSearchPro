@@ -10,6 +10,7 @@ enum BrowserPreferences {
     static let searchFolderKey = "defaultSearchFolder"
     static let restoreKey = "restoreBrowserSession"
     static let dockIconKey = "showDockIcon"
+    static let excludeSystemDirectoriesKey = "excludeSystemDirectories"
 
     enum Scope: String {
         case mac, currentFolder, chosenFolder
@@ -34,6 +35,10 @@ enum BrowserPreferences {
         }
     }
 
+    static func excludeSystemDirectories(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: excludeSystemDirectoriesKey) as? Bool ?? true
+    }
+
     static func chooseFolder(startingAt path: String, completion: (String) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -54,6 +59,7 @@ struct BrowserSettings: View {
     @AppStorage(BrowserPreferences.searchScopeKey) private var scope = BrowserPreferences.Scope.mac
     @AppStorage(BrowserPreferences.searchFolderKey) private var searchFolder = NSHomeDirectory()
     @AppStorage(BrowserPreferences.restoreKey) private var restore = true
+    @AppStorage(BrowserPreferences.excludeSystemDirectoriesKey) private var excludeSystemDirectories = true
     @AppStorage(ResultGroupingPreferences.defaultKey) private var defaultGrouping = ResultGrouping.none
     @AppStorage(ResultGroupingPreferences.projectsKey) private var projects = Data()
 
@@ -99,6 +105,13 @@ struct BrowserSettings: View {
                         BrowserPreferences.chooseFolder(startingAt: searchFolder) { searchFolder = $0 }
                     }
                 }
+            }
+            Section {
+                Toggle("Exclude System Directories", isOn: $excludeSystemDirectories)
+            } header: {
+                Text("Search Results")
+            } footer: {
+                Text("Skip system libraries, app support, caches, and temporary files. Choose a folder as your search location to search it directly.")
             }
             Section("Result Grouping") {
                 Picker("Default Result Grouping", selection: $defaultGrouping) {

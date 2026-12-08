@@ -134,11 +134,13 @@ struct LauncherBrowserSearch: SearchService {
     @Published private(set) var status: String?
     private let engine: any SearchService
     private let applications: LauncherApplications
+    private let defaults: UserDefaults
     private var searchTask: Task<Void, Never>?
 
-    init(engine: any SearchService, applications: LauncherApplications) {
+    init(engine: any SearchService, applications: LauncherApplications, defaults: UserDefaults = .standard) {
         self.engine = engine
         self.applications = applications
+        self.defaults = defaults
     }
 
     var selected: LauncherResult? { results.first { $0.id == selectedID } }
@@ -155,10 +157,12 @@ struct LauncherBrowserSearch: SearchService {
 
         let engine = self.engine
         let applications = self.applications
+        let excludeSystemDirectories = BrowserPreferences.excludeSystemDirectories(defaults)
         searchTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(50))
-                let fields = SearchCriteria(query: query).request(limit: 16)
+                let fields = SearchCriteria(query: query)
+                    .request(limit: 16, excludeSystemDirectories: excludeSystemDirectories)
                 async let firstReply = engine.request(fields)
                 let apps = await applications.matching(query, limit: 4)
                 try Task.checkCancellation()

@@ -67,7 +67,7 @@ struct SearchFilters: Codable, Equatable {
         return result
     }
 
-    private static func literal(_ text: String) -> String {
+    static func literal(_ text: String) -> String {
         String(text.flatMap { "*?[]{}\\".contains($0) || $0 == "," ? ["\\", $0] : [$0] })
     }
 }
@@ -78,7 +78,8 @@ struct SearchCriteria: Codable, Equatable {
         "!/**/Library/{Containers,Group Containers}/**/*",
     ]
     static let hiddenExclusions = ["!/**/.*", "!/**/.*/**/*"]
-    static let visibilityExclusions = Set(containerExclusions + hiddenExclusions)
+    static let visibilityExclusions = Set(containerExclusions + hiddenExclusions
+        + SystemSearchDirectories.exclusions(in: ""))
 
     var query = ""
     var scope = ""
@@ -86,7 +87,7 @@ struct SearchCriteria: Codable, Equatable {
     var filters = SearchFilters()
     var showHidden = false
 
-    func request(limit: Int) -> [String: Any] {
+    func request(limit: Int, excludeSystemDirectories: Bool = true) -> [String: Any] {
         var fields: [String: Any] = ["q": query, "limit": limit]
         if !scope.isEmpty { fields["in"] = scope }
         switch kind {
@@ -97,6 +98,7 @@ struct SearchCriteria: Codable, Equatable {
         var globs = filters.globs
         if !filters.includeContainerContents { globs += Self.containerExclusions }
         if !showHidden { globs += Self.hiddenExclusions }
+        if excludeSystemDirectories { globs += SystemSearchDirectories.exclusions(in: scope) }
         if !globs.isEmpty { fields["glob"] = globs }
         return fields
     }
@@ -104,17 +106,17 @@ struct SearchCriteria: Codable, Equatable {
     /// Fetch indexed candidates in relevance order and evaluate the full rule
     /// tree before applying the UI result limit. fsearch caps its paged search
     /// at 20,000 candidates, so disclose when it cannot exhaust a broad query.
-    func search(using engine: any SearchService, limit: Int) async throws -> Reply {
-        guard !filters.isEmpty else { return try await engine.request(request(limit: limit)) }
+    func search(using engine: any SearchService, limit: Int, excludeSystemDirectories: Bool = true) async throws -> Reply {
+        let fields = request(limit: filters.isEmpty ? limit : 1_000, excludeSystemDirectories: excludeSystemDirectories)
+        guard !filters.isEmpty else { return try await engine.request(fields) }
         if let error = filters.group.validationError { throw Engine.Failure.message(error) }
-        let pageSize = 1_000
         let candidateLimit = 20_000
         let group = filters.group
         let now = Date()
         let calendar = Calendar.current
         let metadata = try await IndexedMetadataSearch.paths(
             for: group.metadataRules, scope: scope, now: now, calendar: calendar)
-        var request = request(limit: pageSize)
+        var request = fields
         var offset = 0
         var hits: [Hit] = []
         var elapsed: UInt64 = 0

@@ -86,6 +86,23 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(reply.error, "indexing: building")
     }
 
+    @MainActor func testLauncherReadsTheSystemDirectoryPreference() async throws {
+        let suite = "FinderSearch.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: BrowserPreferences.excludeSystemDirectoriesKey)
+        let engine = LauncherFixtureEngine(hits: [makeHit("/files/preview.pdf")])
+        let model = LauncherModel(engine: engine, applications: LauncherApplications(roots: []), defaults: defaults)
+        let ready = expectation(description: "Launcher published the filename result")
+        let observer = model.$results.filter { !$0.isEmpty }.prefix(1).sink { _ in ready.fulfill() }
+        defer { observer.cancel() }
+
+        model.search("preview")
+        await fulfillment(of: [ready], timeout: 2)
+        let globs = await engine.requestedGlobs
+        XCTAssertEqual(globs, SearchCriteria.containerExclusions + SearchCriteria.hiddenExclusions)
+    }
+
     @MainActor func testLateFilenameReplyCannotRestoreAnOldSelection() async {
         let first = expectation(description: "Old query started")
         let current = expectation(description: "Current result published")
@@ -129,6 +146,7 @@ private actor LauncherFixtureEngine: SearchService {
     let error: String?
     let first: XCTestExpectation?
     var requestedLimit: Int?
+    var requestedGlobs: [String]?
     private var firstReply: CheckedContinuation<Reply, Never>?
 
     init(hits: [Hit], error: String? = nil, first: XCTestExpectation? = nil) {
@@ -139,6 +157,7 @@ private actor LauncherFixtureEngine: SearchService {
 
     func request(_ fields: [String: Any]) async throws -> Reply {
         requestedLimit = fields["limit"] as? Int
+        requestedGlobs = fields["glob"] as? [String]
         if let first, fields["q"] as? String == "old" {
             return await withCheckedContinuation { continuation in
                 firstReply = continuation
