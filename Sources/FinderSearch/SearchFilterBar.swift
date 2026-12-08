@@ -8,6 +8,8 @@ struct SearchFilterBar: View {
     let updateSaved: () -> Void
     let expand: () -> Void
     @State private var ruleListHeight: CGFloat = 0
+    @State private var addedRule: UUID?
+    @FocusState private var focusedValue: UUID?
 
     private var scopeTitle: String {
         let path = model.resolvedSearchScope
@@ -51,13 +53,21 @@ struct SearchFilterBar: View {
 
     private var ruleEditor: some View {
         let clear: (() -> Void)? = canClearFilters ? { model.clearSearchFilters() } : nil
-        return ScrollView(.vertical, showsIndicators: true) {
-            SearchRuleGroupEditor(group: $model.filters.group, clear: clear)
-                .padding(.trailing, 4)
-                .padding(.vertical, 3)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    ruleListHeight = height
-                }
+        return ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: true) {
+                SearchRuleGroupEditor(group: $model.filters.group, focusedValue: $focusedValue,
+                                      didAddRule: { addedRule = $0 }, clear: clear)
+                    .padding(.trailing, 4)
+                    .padding(.vertical, 3)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        ruleListHeight = height
+                    }
+            }
+            .onChange(of: addedRule) { _, id in
+                guard let id else { return }
+                proxy.scrollTo(id)
+                focusedValue = id
+            }
         }
         .frame(height: min(250, max(34, ruleListHeight)))
         .onSubmit { model.submitSearch() }
@@ -184,6 +194,8 @@ private extension SearchCondition {
 
 private struct SearchRuleGroupEditor: View {
     @Binding var group: SearchRuleGroup
+    let focusedValue: FocusState<UUID?>.Binding
+    let didAddRule: (UUID) -> Void
     var clear: (() -> Void)? = nil
     var remove: (() -> Void)? = nil
 
@@ -229,11 +241,15 @@ private struct SearchRuleGroupEditor: View {
     private var actions: some View {
         HStack(spacing: 8) {
             Button {
-                group.conditions.append(.rule(SearchRule()))
+                let rule = SearchRule()
+                group.conditions.append(.rule(rule))
+                didAddRule(rule.id)
             } label: { Label("Add Rule", systemImage: "plus") }
                 .buttonStyle(RuleActionStyle(emphasized: true))
             Button {
-                group.conditions.append(.group(SearchRuleGroup(mode: .any, conditions: [.rule(SearchRule())])))
+                let rule = SearchRule()
+                group.conditions.append(.group(SearchRuleGroup(mode: .any, conditions: [.rule(rule)])))
+                didAddRule(rule.id)
             } label: { Label("Add Group", systemImage: "rectangle.stack.badge.plus") }
                 .buttonStyle(RuleActionStyle())
             if let clear {
@@ -263,11 +279,12 @@ private struct SearchRuleGroupEditor: View {
                 case .rule(let current):
                     let fields = SearchRuleFields(rule: Binding(
                         get: { if case .rule(let rule) = condition { return rule }; return current },
-                        set: { condition = .rule($0) }))
+                        set: { condition = .rule($0) }),
+                        focusedValue: focusedValue)
                     GridRow {
                         fields.attribute.frame(width: 146)
                         fields.comparison.frame(width: 124)
-                        fields.value
+                        fields.value.id(id)
                         FilterRemoveButton("Remove rule") { group.conditions.removeAll { $0.id == id } }
                     }
                     if current.field == .metadata && current.spotlightPreset == nil {
@@ -277,6 +294,7 @@ private struct SearchRuleGroupEditor: View {
                     SearchRuleGroupEditor(group: Binding(
                         get: { if case .group(let child) = condition { return child }; return current },
                         set: { condition = .group($0) }),
+                        focusedValue: focusedValue, didAddRule: didAddRule,
                         remove: { group.conditions.removeAll { $0.id == id } })
                         .padding(.leading, 10)
                         .padding(.vertical, 4)
@@ -321,6 +339,7 @@ private struct RuleActionStyle: ButtonStyle {
 
 private struct SearchRuleFields {
     @Binding var rule: SearchRule
+    let focusedValue: FocusState<UUID?>.Binding
 
     var attribute: some View {
         RuleAttributePicker(rule: $rule)
@@ -351,6 +370,7 @@ private struct SearchRuleFields {
             } else {
                 TextField(valueLabel, text: $rule.value, prompt: Text(placeholder))
                     .textFieldStyle(.roundedBorder)
+                    .focused(focusedValue, equals: rule.id)
                     .frame(maxWidth: .infinity)
                 if let unit {
                     Text(unit).foregroundStyle(.secondary).accessibilityHidden(true)
