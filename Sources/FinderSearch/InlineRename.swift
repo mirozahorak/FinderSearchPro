@@ -108,6 +108,7 @@ private struct RenameField: NSViewRepresentable {
 
 struct FileNameLabel: View {
     @ObservedObject var model: SearchModel
+    @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
     let hit: Hit
     var lineLimit = 1
     var centered = false
@@ -121,9 +122,10 @@ struct FileNameLabel: View {
             .frame(height: 20)
         } else {
             HStack(spacing: 4) {
-                Text(hit.name).font(.system(size: 12)).lineLimit(lineLimit)
+                Text(hit.displayName(showExtensions: showExtensions))
+                    .font(.system(size: 12)).lineLimit(lineLimit)
                     .multilineTextAlignment(centered ? .center : .leading)
-                FileTagIndicators(url: hit.metadataPending == true ? nil : hit.url)
+                FileTagIndicators(url: model.allowsAutomaticFileReads(for: hit) ? hit.url : nil)
                     .fixedSize()
             }
         }

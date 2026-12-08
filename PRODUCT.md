@@ -27,4 +27,4 @@ Follow Finder's native appearance and interaction conventions. Preserve macOS se
 - Native keyboard conventions and system appearance.
 
 ## Open Decisions and Limits
-The working name is provisional. Full OS-shell replacement is not available. AirDrop integration, Finder extension menus, folder disclosure rows, advanced grouping, batch rename, cloud management, saved smart folders and persistent session restoration remain beyond the current build. The current scope covers everyday file workflows.
+The working name is provisional. Full OS-shell replacement is not available. AirDrop integration, Finder extension menus, folder disclosure rows, advanced grouping, batch rename, cloud management and persistent session restoration remain beyond the current build. The current scope covers everyday file workflows.

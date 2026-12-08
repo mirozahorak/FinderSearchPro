@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct QuickLookBrowser: View {
+    @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
     @ObservedObject var model: SearchModel
     @State private var keyMonitor: Any?
     var body: some View {
@@ -19,7 +20,7 @@ struct QuickLookBrowser: View {
                         Image(systemName: "chevron.right")
                     }
                     .disabled(!model.canAdvancePreview(1)).help("Next file")
-                    Text(hit.name).font(.headline).lineLimit(1)
+                    Text(hit.displayName(showExtensions: showExtensions)).font(.headline).lineLimit(1)
                     Spacer()
                     Text(model.previewPosition).foregroundStyle(.secondary).monospacedDigit()
                     Button("Open") {

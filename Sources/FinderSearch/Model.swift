@@ -15,7 +15,7 @@ enum FileViewMode: String, CaseIterable {
     }
     var title: String { rawValue.capitalized }
 }
-enum FileSort: String, CaseIterable {
+enum FileSort: String, CaseIterable, Codable {
     case name = "Name", modified = "Date Modified", size = "Size", kind = "Kind", relevance =
         "Relevance"
 }
@@ -28,21 +28,26 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
     @Published var query = "" {
         willSet { if !changingLocation && !isSearch { saveDefaultSnapshot() } }
         didSet {
-            invalidateDerived()
-            if !changingLocation && !isSearch,
-                let snapshot = snapshots[SnapshotKey(route: route, hidden: showHidden)]
-            {
-                sort = snapshot.sort; ascending = snapshot.ascending
-            } else if !changingLocation && !isSearch
-                && !oldValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            {
-                hits = []; selection = []
-            }
-            schedule()
+            if !changingLocation, isSearch, smartFolderID == nil { sort = .relevance }
+            searchCriteriaChanged(wasSearching: hasSearch(oldValue, fileType, filters))
         }
     }
-    @Published var scope = "" { didSet { if !query.isEmpty { schedule() } } }
-    @Published var fileType = "" { didSet { schedule() } }
+    @Published var scope = "" {
+        didSet {
+            guard !changingLocation else { return }
+            usesDefaultSearchScope = false
+            if isSearch { schedule() }
+        }
+    }
+    private(set) var usesDefaultSearchScope = true
+    @Published var fileType = "" {
+        willSet { if !changingLocation && !isSearch { saveDefaultSnapshot() } }
+        didSet { searchCriteriaChanged(wasSearching: hasSearch(query, oldValue, filters)) }
+    }
+    @Published var filters = SearchFilters() {
+        willSet { if !changingLocation && !isSearch { saveDefaultSnapshot() } }
+        didSet { searchCriteriaChanged(wasSearching: hasSearch(query, fileType, oldValue)) }
+    }
     @Published var hits: [Hit] = [] { didSet { invalidateDerived() } }
     @Published var extraHits: [Hit] = [] {
         didSet { selectedCache = nil; extraRowIndex = nil }
@@ -93,12 +98,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
     var previewItems: [Hit] = []
     let springLoader = SpringLoader()
     @Published private(set) var renaming: Hit?
-    @Published var viewMode =
-        FileViewMode(rawValue: UserDefaults.standard.string(forKey: "viewMode") ?? "icons")
-        ?? .icons
-    {
-        didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "viewMode") }
-    }
+    @Published var viewMode = BrowserPreferences.view()
     @Published var sort: FileSort = .name { didSet { invalidateDerived(preserveOrder: true) } }
     @Published var ascending = true { didSet { invalidateDerived(preserveOrder: true) } }
     @Published var showHidden = false { didSet { invalidateDerived(); schedule() } }
@@ -222,7 +222,79 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
     private var metadata: NSMetadataQuery?
     private var metadataObservers: [NSObjectProtocol] = []
     var canWriteHere: Bool { !isSearch && route != "recents" && !route.hasPrefix("tag:") }
-    var isSearch: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var isSearch: Bool { hasSearch(query, fileType, filters) }
+    func allowsAutomaticFileReads(for hit: Hit) -> Bool {
+        guard !isSearch, hit.metadataPending != true else { return false }
+        return fullDiskAccess || ProtectedFolder.allowsBrowsingMetadata(hit.path, from: location.path)
+    }
+    var resolvedSearchScope: String {
+        usesDefaultSearchScope ? BrowserPreferences.scope(for: location) : scope
+    }
+    var searchCriteria: SearchCriteria {
+        SearchCriteria(query: query, scope: resolvedSearchScope, kind: fileType,
+                       filters: filters, showHidden: showHidden)
+    }
+    var smartFolderID: UUID? {
+        route.hasPrefix("smart:") ? UUID(uuidString: String(route.dropFirst(6))) : nil
+    }
+
+    private func hasSearch(_ text: String, _ kind: String, _ filters: SearchFilters) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !kind.isEmpty || !filters.isEmpty
+    }
+
+    private func searchCriteriaChanged(wasSearching: Bool) {
+        guard !changingLocation else { return }
+        if isSearch && !wasSearching {
+            sort = .relevance; ascending = true
+        } else if !isSearch && wasSearching {
+            detachSmartFolder()
+            if let snapshot = snapshots[SnapshotKey(route: route, hidden: showHidden)] {
+                sort = snapshot.sort; ascending = snapshot.ascending
+            } else {
+                hits = []; selection = []
+            }
+        }
+        invalidateDerived()
+        schedule()
+    }
+
+    func useDefaultSearchScope() {
+        usesDefaultSearchScope = true
+        objectWillChange.send()
+        if isSearch { schedule() }
+    }
+
+    func clearSearchFilters() {
+        let wasSearching = isSearch
+        changingLocation = true
+        filters = SearchFilters()
+        fileType = ""
+        changingLocation = false
+        searchCriteriaChanged(wasSearching: wasSearching)
+    }
+
+    func openSmartFolder(_ folder: SmartFolder) {
+        guard !busy else { return }
+        saveDefaultSnapshot()
+        cancelRename()
+        changingLocation = true
+        route = folder.route
+        query = folder.criteria.query
+        scope = folder.criteria.scope
+        usesDefaultSearchScope = false
+        fileType = folder.criteria.kind
+        filters = folder.criteria.filters
+        showHidden = folder.criteria.showHidden
+        sort = folder.sort ?? .relevance
+        ascending = folder.ascending ?? true
+        hits = []; extraHits = []; selection = []
+        changingLocation = false
+        schedule(immediate: true)
+    }
+
+    func detachSmartFolder() {
+        if smartFolderID != nil { route = location.path }
+    }
     var title: String {
         route == "recents"
             ? "Recents"
@@ -339,7 +411,9 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
         if history && url != location { backStack.append(location); forwardStack = [] }
         if url.standardizedFileURL != location { scrollAnchor = nil; scrollOffset = 0 }
         location = url.standardizedFileURL; route = location.path
-        extraHits = []; scope = ""; query = ""; fileType = ""; selection = []; sort = .name;
+        extraHits = []; scope = ""; query = ""; fileType = ""; filters = SearchFilters()
+        usesDefaultSearchScope = true
+        selection = []; sort = .name;
         ascending = true
         if let snapshot = snapshots[SnapshotKey(route: route, hidden: showHidden)] {
             sort = snapshot.sort; ascending = snapshot.ascending
@@ -364,6 +438,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
         cancelRename()
         if value == "recents" || value.hasPrefix("tag:") {
             saveDefaultSnapshot(); changingLocation = true
+            fileType = ""; filters = SearchFilters(); usesDefaultSearchScope = true
         }
         if value == "recents" {
             route = value; scope = ""; query = ""; sort = .modified; ascending = false;
@@ -394,8 +469,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
         metadata?.stop(); metadata = nil
         metadataObservers.forEach(NotificationCenter.default.removeObserver)
         metadataObservers = []
-        let folder = location, hidden = showHidden, text = query, searchScope = scope,
-            type = fileType
+        let folder = location, hidden = showHidden, criteria = searchCriteria
         let recent = route == "recents" && !isSearch
         loading = !searchingNow && !cached; searching = searchingNow
         searchDebouncing = searchingNow && !immediate
@@ -408,25 +482,18 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
                     }
                     try Task.checkCancellation()
                     searchDebouncing = false
-                    var fields: [String: Any] = [
-                        "q": recent ? "mtime:<30d kind:file" : text, "limit": recent ? 1000 : 500,
-                    ]
-                    if recent {
-                        fields["in"] = NSHomeDirectory()
-                    } else if !searchScope.isEmpty {
-                        fields["in"] = searchScope
-                    }
-                    if type == "dir" {
-                        fields["kind"] = "dir"
-                    } else if !type.isEmpty {
-                        fields["type"] = type
-                    }
-                    let reply = try await engine.request(fields)
+                    let reply = try await (recent
+                        ? SearchCriteria(query: "mtime:<30d kind:file", scope: NSHomeDirectory())
+                            .search(using: engine, limit: 1000)
+                        : criteria.search(using: engine, limit: 500))
                     guard reply.ok else {
                         throw Engine.Failure.message(reply.error ?? "Search failed")
                     }
                     result = reply.hits ?? [];
-                    if revision == generation { elapsed = Double(reply.took_us ?? 0) / 1000 }
+                    if revision == generation {
+                        elapsed = Double(reply.took_us ?? 0) / 1000
+                        error = reply.error ?? mutationError
+                    }
                 } else {
                     if !cached {
                         await Task.yield()
@@ -608,6 +675,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
             if status.ok {
                 if entries != status.entries ?? 0 { entries = status.entries ?? 0 }
                 if becameReady && (isSearch || route == "recents") { schedule() }
+                else if smartFolderID != nil, isSearch, !searching, !busy { schedule(immediate: true) }
             }
         } catch { if isSearch { self.error = error.localizedDescription } }
     }
@@ -863,6 +931,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
     private var terminationObserver: AnyCancellable?
     var closedTabs: [TabSession] = []
     init(
+        initialTab: SearchModel? = nil,
         volumeLoader: @escaping @Sendable () async throws -> [MountedVolume] = {
             try await MountedVolume.load()
         },
@@ -870,7 +939,8 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
             try await MountedVolume.eject($0)
         },
         sessionDefaults: UserDefaults? = nil,
-        favoritesDefaults: UserDefaults = .standard
+        favoritesDefaults: UserDefaults = .standard,
+        restoreSession: Bool = true
     ) {
         self.volumeLoader = volumeLoader; self.volumeEjector = volumeEjector
         self.sessionDefaults = sessionDefaults
@@ -882,7 +952,10 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
                 let saved = FavoriteFolders.load(from: self.favoritesDefaults)
                 if self.favorites != saved { self.favorites = saved }
             }
-        if let data = sessionDefaults?.data(forKey: WorkspaceSession.key),
+        if let initialTab {
+            tabs = [initialTab]
+            selectedTab = initialTab.id
+        } else if restoreSession, let data = sessionDefaults?.data(forKey: WorkspaceSession.key),
             let state = try? JSONDecoder().decode(WorkspaceSession.self, from: data),
             !state.tabs.isEmpty, state.tabs.count <= 50
         {
@@ -890,6 +963,8 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
             selectedTab = tabs[min(max(0, state.selectedIndex), tabs.count - 1)].id
         } else {
             selectedTab = tabs[0].id
+            let folder = BrowserPreferences.startFolder(favoritesDefaults)
+            if folder.path != tabs[0].location.path { tabs[0].navigate(folder, history: false) }
         }
         observeSession()
         terminationObserver = NotificationCenter.default.publisher(
@@ -900,7 +975,9 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
     }
     var current: SearchModel { tabs.first { $0.id == selectedTab } ?? tabs[0] }
     func newTab(_ location: URL? = nil) {
-        let tab = SearchModel(); tab.navigate(location ?? current.location); tabs.append(tab);
+        let defaultLocation = favoritesDefaults.bool(forKey: BrowserPreferences.newTabsKey)
+            ? BrowserPreferences.startFolder(favoritesDefaults) : current.location
+        let tab = SearchModel(); tab.navigate(location ?? defaultLocation); tabs.append(tab);
         selectedTab = tab.id
     }
     func closeTab(_ id: UUID) {

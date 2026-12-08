@@ -101,6 +101,10 @@ not intentionally download cloud file contents.
 
 ## Usage
 
+- **Menu bar:** FinderSearch starts without a Dock icon. Its magnifying glass in
+  the menu bar opens Search, New Browser Window, and Settings, and lets you
+  toggle the Dock icon or filename extensions. The launcher stays available
+  with browser windows closed.
 - **Browse:** icons, sortable list, columns, and gallery via Command-1 through Command-4.
   Back/forward/up navigation, a path bar, favorites, mounted volumes, and iCloud's local folder.
   Eject buttons beside external/removable volumes and disk images safely unmount them.
@@ -114,9 +118,33 @@ not intentionally download cloud file contents.
 - **Search:** Command-F; requests begin 50 ms after typing stops; Return submits a pending search immediately. Search This Mac or
   the current folder, with kind filters. Obsolete requests are cancelled and stale
   replies ignored. Up to 500 matches are shown; column-mode search uses the list.
+- **Launcher:** While FinderSearch is running, press Option-Space from any app.
+  Type an app name or filename, use the arrow keys to select a result, and press
+  Return to open it. Command-R reveals the selection in Finder. Command-Return
+  or **Show All in FinderSearch** runs the query in a new browser window.
+  Escape or Option-Space closes the launcher. If Option-Space is in use, choose
+  **View → Show Launcher** in FinderSearch.
 - **Filters:** filename filters such as `ext:pdf` and `mtime:<7d` work. The UI does not
   yet support content-query syntax. Footer timing measures engine work, excluding
   debounce, IPC, and rendering.
+  Click **Filters** to add rules and nested **All**, **Any**, or **None** groups.
+  For example, match **All** of **Extension is** `docx`, **Enclosing Folder is**
+  `Contracts`, and **Path contains** `Clients/2026`. The filename field is
+  optional. You can also filter by name, kind, size, and date modified.
+  Date created, date last opened, Finder tags, and **Spotlight Attribute**
+  use the system metadata index. Choose a described preset such as **Authors**,
+  **Indexed Text**, **Page Count**, or **Pixel Width**. Each preset offers
+  comparisons for its value type. Choose **Custom Attribute…** to enter
+  a Spotlight key, including a key supplied by a metadata importer.
+  Search displays indexed metadata without loading file tags, custom file
+  icons, or thumbnails in the background. Select a result and press Space
+  for Quick Look.
+- **Smart Folders:** Choose **Save as Smart Folder…** from the search bar.
+  Sidebar Smart Folders remember the query, scope, filters, hidden-file
+  setting, and sort column and direction. Results refresh while open. Use the Smart Folder menu to save edits,
+  or right-click its sidebar entry to rename or remove it.
+- **Settings:** Press Command-comma to choose the default view, show or hide
+  filename extensions, and set the opening folder and default search scope.
 - **Select and preview:** click, Command-click, or Shift-click; double-click or
   Command-O opens, Space/Command-Y uses Quick Look, and Return renames.
   In Quick Look, arrow keys browse the current selection (or visible files); Space closes it.
@@ -206,7 +234,7 @@ native interface conventions.
 ## Known limitations
 
 No Finder extensions, AirDrop integration, disclosure rows, advanced grouping,
-smart folders, cloud-management UI, or persistent undo history.
+cloud-management UI, or persistent undo history.
 Column ancestors remain snapshots until revisited. New Text File creates an empty
 `untitled.txt` with a unique name. Folder replacement replaces the whole folder; it does not merge contents.
 Full keyboard/multi-drag parity remains in progress.

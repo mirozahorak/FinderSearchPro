@@ -25,12 +25,13 @@ struct FileClickActions: ViewModifier {
 
 struct FileIcon: View {
     let hit: Hit
+    var allowFileAccess = true
     @State private var image: NSImage?
     var body: some View {
         Image(nsImage: image ?? FileIcons.shared.placeholder(hit, size: .row)).resizable()
-            .task(id: hit.imageKey) {
+            .task(id: "\(allowFileAccess):\(hit.imageKey)") {
                 image = nil
-                guard hit.metadataPending != true else { return }
+                guard allowFileAccess, hit.metadataPending != true else { return }
                 guard let loaded = await FileIcons.shared.load(hit, size: .row) else { return }
                 guard !Task.isCancelled else { return }
                 image = loaded
@@ -66,6 +67,7 @@ enum ThumbnailSizing {
 struct FileThumbnail: View {
     let hit: Hit
     let size: Double
+    var allowFileAccess = true
     @Environment(\.displayScale) private var displayScale
     @State private var image: NSImage?
     private var pixels: Int { ThumbnailSizing.pixels(points: size, scale: displayScale) }
@@ -74,9 +76,9 @@ struct FileThumbnail: View {
         Image(
             nsImage: image ?? FileIcons.shared.placeholder(hit, size: iconSize)
         ).resizable().scaledToFit().frame(width: size, height: size)
-            .task(id: ThumbnailCache.shared.key(hit, pixels: pixels)) {
+            .task(id: "\(allowFileAccess):\(ThumbnailCache.shared.key(hit, pixels: pixels))") {
                 image = nil
-                guard hit.metadataPending != true else { return }
+                guard allowFileAccess, hit.metadataPending != true else { return }
                 let pixels = pixels
                 if let cached = ThumbnailCache.shared.image(hit, pixels: pixels) {
                     image = cached; return
@@ -166,17 +168,24 @@ private final class ThumbnailCompletion: @unchecked Sendable {
 }
 
 struct GalleryBrowser<RowMenu: View>: View {
+    @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
     @ObservedObject var model: SearchModel
     let select: (Hit) -> Void
     let rowMenu: (Hit) -> RowMenu
     var body: some View {
         VStack(spacing: 0) {
             if let hit = model.selected ?? model.sortedHits.first {
-                QuickLook(url: hit.url).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .modifier(CutAppearance(path: hit.path))
+                if model.allowsAutomaticFileReads(for: hit) {
+                    QuickLook(url: hit.url).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .modifier(CutAppearance(path: hit.path))
+                } else {
+                    Button("Preview with Quick Look") { model.preview = hit }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
                 HStack {
-                    Text(hit.name).fontWeight(.medium);
-                    FileTagIndicators(url: hit.url).fixedSize(); Spacer();
+                    Text(hit.displayName(showExtensions: showExtensions)).fontWeight(.medium);
+                    FileTagIndicators(url: model.allowsAutomaticFileReads(for: hit) ? hit.url : nil)
+                        .fixedSize(); Spacer();
                     Text(hit.typeName).foregroundStyle(.secondary)
                 }.modifier(CutAppearance(path: hit.path))
                     .font(.system(size: 12)).padding(.horizontal, 20).padding(.vertical, 8)
@@ -187,7 +196,8 @@ struct GalleryBrowser<RowMenu: View>: View {
                     LazyHStack(spacing: 12) {
                         ForEach(model.sortedHits) { hit in
                             VStack(spacing: 5) {
-                                FileThumbnail(hit: hit, size: 64);
+                                FileThumbnail(hit: hit, size: 64,
+                                              allowFileAccess: model.allowsAutomaticFileReads(for: hit))
                                 FileNameLabel(model: model, hit: hit, centered: true).frame(
                                     width: 100)
                             }.modifier(CutAppearance(path: hit.path)).padding(7)
@@ -223,6 +233,7 @@ struct FileColumn: Identifiable {
     var scrollAnchor: String?
 }
 struct ColumnBrowser<RowMenu: View>: View {
+    @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
     @ObservedObject var model: SearchModel
     let focusFiles: () -> Void
     let rowMenu: (Hit) -> RowMenu
@@ -242,7 +253,8 @@ struct ColumnBrowser<RowMenu: View>: View {
                                     LazyVStack(spacing: 0) {
                                         ForEach(column.items) { hit in
                                             HStack(spacing: 6) {
-                                                FileIcon(hit: hit).frame(width: 16, height: 16);
+                                                FileIcon(hit: hit, allowFileAccess: model.allowsAutomaticFileReads(for: hit))
+                                                    .frame(width: 16, height: 16)
                                                 FileNameLabel(model: model, hit: hit);
                                                 Spacer(minLength: 2);
                                                 if hit.isFolder {
@@ -296,9 +308,12 @@ struct ColumnBrowser<RowMenu: View>: View {
                     }
                     if let hit = model.selected, !hit.isFolder {
                         VStack {
-                            FileThumbnail(hit: hit, size: 120);
-                            Text(hit.name).font(.headline).multilineTextAlignment(.center);
-                            FileTagIndicators(url: hit.url).fixedSize();
+                            FileThumbnail(hit: hit, size: 120,
+                                          allowFileAccess: model.allowsAutomaticFileReads(for: hit))
+                            Text(hit.displayName(showExtensions: showExtensions))
+                                .font(.headline).multilineTextAlignment(.center);
+                            FileTagIndicators(url: model.allowsAutomaticFileReads(for: hit) ? hit.url : nil)
+                                .fixedSize()
                             Text(hit.typeName).font(.caption).foregroundStyle(.secondary)
                         }.padding(20).frame(width: 240)
                     }

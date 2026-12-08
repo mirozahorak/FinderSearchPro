@@ -4,20 +4,27 @@ import Quartz
 import UniformTypeIdentifiers
 
 @main struct FinderSearchApp: App {
+    @NSApplicationDelegateAdaptor(FinderSearchDelegate.self) private var appDelegate
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(BrowserPreferences.dockIconKey) private var showDockIcon = false
+    @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
     @FocusedObject private var model: SearchModel?
     @FocusedObject private var workspace: BrowserWorkspace?
     var body: some Scene {
-        WindowGroup(id: "browser") {
-            BrowserRoot().frame(minWidth: 850, minHeight: 470).onAppear {
-                ApplicationIcon.registerBundle()
-                NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
-            }
+        WindowGroup(id: "browser", for: BrowserWindowRequest.self) { $request in
+            BrowserRoot(search: request, applications: appDelegate.launcher.applications)
+                .frame(minWidth: 850, minHeight: 470)
+                .onAppear {
+                    configureLauncher()
+                    ApplicationIcon.registerBundle()
+                    NSApp.activate()
+                }
         }
         .defaultSize(width: 1050, height: 680).windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Window") { openWindow(id: "browser") }.keyboardShortcut("n")
+                Button("New Window", action: openBrowser).keyboardShortcut("n")
                 Button("New Tab") { workspace?.newTab() }.keyboardShortcut("t")
                 Button("Reopen Closed Tab") { workspace?.reopenClosedTab() }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
@@ -100,8 +107,45 @@ import UniformTypeIdentifiers
                 Button("Search") {
                     NotificationCenter.default.post(name: .focusSearch, object: nil)
                 }.keyboardShortcut("f")
+                Button("Show Launcher", action: openLauncher)
             }
         }
+        Settings { BrowserSettings() }
+        MenuBarExtra("FinderSearch", systemImage: "magnifyingglass") {
+            Button("Search in FinderSearch", action: openLauncher)
+            Button("New Browser Window", action: openBrowser)
+            Divider()
+            Toggle("Show Dock Icon", isOn: Binding(
+                get: { showDockIcon },
+                set: {
+                    showDockIcon = $0
+                    FinderSearchDelegate.applyActivationPolicy(showDockIcon: $0)
+                }))
+            Toggle("Show Filename Extensions", isOn: $showExtensions)
+            Button("Settings…") {
+                NSApp.activate()
+                openSettings()
+            }
+            Divider()
+            Button("Quit FinderSearch") { NSApp.terminate(nil) }
+        }
+    }
+
+    private func configureLauncher() {
+        appDelegate.launcher.openInBrowser = { [openWindow] query in
+            NSApp.activate()
+            openWindow(id: "browser", value: BrowserWindowRequest(query: query))
+        }
+    }
+
+    private func openLauncher() {
+        configureLauncher()
+        appDelegate.launcher.toggle()
+    }
+
+    private func openBrowser() {
+        NSApp.activate()
+        openWindow(id: "browser", value: BrowserWindowRequest())
     }
     private func textOrFile(_ selector: String, action: () -> Void) {
         if NSApp.keyWindow?.firstResponder is NSTextView {
@@ -113,7 +157,26 @@ import UniformTypeIdentifiers
 }
 extension Notification.Name { static let focusSearch = Notification.Name("focusSearch") }
 struct BrowserRoot: View {
-    @StateObject private var workspace = BrowserWorkspace(sessionDefaults: .standard)
+    @StateObject private var workspace: BrowserWorkspace
+
+    init(search: BrowserWindowRequest?, applications: LauncherApplications) {
+        _workspace = StateObject(wrappedValue: Self.makeWorkspace(search, applications: applications))
+    }
+
+    private static func makeWorkspace(
+        _ search: BrowserWindowRequest?, applications: LauncherApplications
+    ) -> BrowserWorkspace {
+        guard let query = search?.query else {
+            let restore = UserDefaults.standard.object(forKey: BrowserPreferences.restoreKey) as? Bool ?? true
+            return BrowserWorkspace(sessionDefaults: .standard, restoreSession: search == nil && restore)
+        }
+        let model = SearchModel(engine: LauncherBrowserSearch(engine: Engine(), applications: applications))
+        model.sort = .relevance
+        model.scope = ""
+        model.query = query
+        return BrowserWorkspace(initialTab: model)
+    }
+
     var body: some View {
         BrowserView(workspace: workspace, model: workspace.current)
             .focusedSceneObject(workspace).focusedSceneObject(workspace.current)
@@ -131,27 +194,42 @@ struct BrowserView: View {
     @State private var browserWindow: NSWindow?
     @State private var iconSize: Double = 64
     @State private var gridColumns = 5
+    @State private var showFilters = false
+    @State private var smartFolderDraft: SmartFolder?
+    @ObservedObject private var smartFolders = SmartFolders.shared
+    @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
+    @AppStorage(BrowserPreferences.searchScopeKey) private var preferredSearchScope = ""
+    @AppStorage(BrowserPreferences.searchFolderKey) private var preferredSearchFolder = ""
     private let tags = SidebarTags.values
+    private var activeSmartFolder: SmartFolder? {
+        smartFolders.folders.first { $0.id == model.smartFolderID }
+    }
+
     var body: some View {
         NavigationSplitView {
             BrowserSidebar(
                 state: SidebarState(
                     route: model.route, favorites: workspace.favorites,
                     volumes: workspace.volumes, ejectingVolumes: workspace.ejectingVolumes,
-                    showDiskAccessHint: model.ready && !model.fullDiskAccess),
-                select: { route in
-                    fileNavigationActive = false; model.sidebar(route)
-                },
+                    showDiskAccessHint: model.ready && !model.fullDiskAccess,
+                    smartFolders: smartFolders.folders),
+                select: selectSidebar,
                 removeFavorite: { workspace.removeFavorite($0) },
                 moveFavorites: { workspace.moveFavorites(from: $0, to: $1) },
                 openInNewTab: { workspace.newTab($0) },
                 addFavoriteFolders: { await workspace.addFavoriteFolders($0) },
-                eject: { volume in workspace.eject(volume) { model.error = $0 } }
+                eject: { volume in workspace.eject(volume) { model.error = $0 } },
+                renameSmartFolder: { smartFolderDraft = $0 },
+                removeSmartFolder: { smartFolders.remove($0.id) }
             ).equatable()
         } detail: {
             VStack(spacing: 0) {
                 if workspace.tabs.count > 1 { BrowserTabBar(workspace: workspace) }
-                if model.isSearch { searchScopeBar }
+                if model.isSearch || showFilters {
+                    SearchFilterBar(
+                        model: model, expanded: showFilters, savedFolder: activeSmartFolder,
+                        saveNew: saveSmartFolder, updateSaved: updateSmartFolder)
+                }
                 if let error = model.error {
                     HStack {
                         Image(systemName: "exclamationmark.triangle");
@@ -173,7 +251,7 @@ struct BrowserView: View {
                 pathBar
                 statusBar
             }
-            .navigationTitle(model.isSearch ? "Searching “\(model.query)”" : model.title)
+            .navigationTitle(browserTitle)
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     ControlGroup {
@@ -188,6 +266,12 @@ struct BrowserView: View {
                             Image(systemName: "chevron.right")
                         }.disabled(model.forwardStack.isEmpty).help("Forward")
                     }
+                }
+                ToolbarItem {
+                    Button { showFilters.toggle() } label: {
+                        Label("Filters", systemImage: model.filters.isEmpty
+                              ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }.help(showFilters ? "Hide Filters" : "Show Filters")
                 }
                 ToolbarItem {
                     ViewModePicker(selection: $model.viewMode)
@@ -240,18 +324,20 @@ struct BrowserView: View {
             }.frame(width: 0, height: 0)
         )
         .onAppear {
+            if !model.filters.isEmpty { showFilters = true }
             model.start()
             installKeyMonitor()
         }
         .onChange(of: model.id) { _, _ in
             keyboardFocus = nil; fileNavigationActive = false
+            if !model.filters.isEmpty { showFilters = true }
             model.start(); installKeyMonitor()
         }
         .onDisappear {
             if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }; keyMonitor = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusSearch)) { _ in
-            fileNavigationActive = false; model.sort = .relevance; keyboardFocus = .search
+            fileNavigationActive = false; keyboardFocus = .search
         }
         .onReceive(
             NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)
@@ -273,8 +359,10 @@ struct BrowserView: View {
         .onChange(of: keyboardFocus) { _, focus in
             if focus == .search { fileNavigationActive = false }
         }
-        .onChange(of: model.query) { _, text in
-            if model.isSearch && model.sort != .relevance { model.sort = .relevance }
+        .onChange(of: preferredSearchScope) { _, _ in refreshDefaultScope() }
+        .onChange(of: preferredSearchFolder) { _, _ in refreshDefaultScope() }
+        .onChange(of: smartFolders.folders) { _, _ in
+            if model.smartFolderID != nil && activeSmartFolder == nil { model.detachSmartFolder() }
         }
         .task(id: model.id) { await model.monitor() }
         .sheet(item: $model.conflict) { conflict in
@@ -285,6 +373,16 @@ struct BrowserView: View {
         }
         .sheet(item: $model.batchRename) { request in
             BatchRenameSheet(model: model, request: request)
+        }
+        .sheet(item: $smartFolderDraft) { draft in
+            let existing = smartFolders.folders.contains { $0.id == draft.id }
+            SmartFolderNameSheet(name: draft.name, title: existing ? "Rename Smart Folder" : "Save Smart Folder") {
+                name in
+                var folder = draft
+                folder.name = name
+                smartFolders.save(folder)
+                if !existing { model.openSmartFolder(folder) }
+            }
         }
         .sheet(
             isPresented: Binding(
@@ -333,20 +431,39 @@ struct BrowserView: View {
             return event
         }
     }
-    private var searchScopeBar: some View {
-        HStack(spacing: 10) {
-            Text("Search:").foregroundStyle(.secondary)
-            Button("This Mac") { model.scope = "" }.buttonStyle(.bordered).tint(
-                model.scope.isEmpty ? .accentColor : .secondary)
-            Button(model.location.lastPathComponent) { model.scope = model.location.path }
-                .buttonStyle(.bordered).tint(model.scope.isEmpty ? .secondary : .accentColor)
-            Spacer()
-            Picker("Kind", selection: $model.fileType) {
-                Text("Any Kind").tag(""); Text("Folder").tag("dir"); Text("Document").tag("doc");
-                Text("Image").tag("image"); Text("Movie").tag("video"); Text("Audio").tag("audio")
-            }.labelsHidden().frame(width: 130)
-        }.font(.system(size: 12)).padding(.horizontal, 16).padding(.vertical, 7).background(
-            Color(nsColor: .controlBackgroundColor))
+    private var browserTitle: String {
+        if let activeSmartFolder { return activeSmartFolder.name }
+        guard model.isSearch else { return model.title }
+        return model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Search Results" : "Searching “\(model.query)”"
+    }
+
+    private func selectSidebar(_ route: String) {
+        fileNavigationActive = false
+        if let folder = smartFolders.folders.first(where: { $0.route == route }) {
+            model.openSmartFolder(folder)
+            showFilters = !folder.criteria.filters.isEmpty
+        } else {
+            model.sidebar(route)
+        }
+    }
+
+    private func refreshDefaultScope() {
+        if model.usesDefaultSearchScope && model.isSearch { model.schedule() }
+    }
+
+    private func saveSmartFolder() {
+        let query = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        smartFolderDraft = SmartFolder(id: UUID(), name: query, criteria: model.searchCriteria,
+                                       sort: model.sort, ascending: model.ascending)
+    }
+
+    private func updateSmartFolder() {
+        guard var folder = activeSmartFolder else { return }
+        folder.criteria = model.searchCriteria
+        folder.sort = model.sort
+        folder.ascending = model.ascending
+        smartFolders.save(folder)
     }
     @ViewBuilder private var fileContent: some View {
         if model.viewMode == .columns && model.canWriteHere {
@@ -406,7 +523,7 @@ struct BrowserView: View {
     }
     private func iconCell(_ hit: Hit) -> some View {
         VStack(spacing: 6) {
-            FileThumbnail(hit: hit, size: iconSize).frame(
+            FileThumbnail(hit: hit, size: iconSize, allowFileAccess: model.allowsAutomaticFileReads(for: hit)).frame(
                 width: iconSize + 10, height: iconSize + 10)
             FileNameLabel(model: model, hit: hit, lineLimit: 2, centered: true)
                 .frame(height: 32, alignment: .top)
@@ -424,7 +541,7 @@ struct BrowserView: View {
         .onHover { hovering in if hovering && hit.isFolder { model.prefetchFolder(hit.url) } }
         .marqueeItem(hit.path, in: model.id)
         .id(hit.path)
-        .accessibilityLabel(hit.name).accessibilityAddTraits(
+        .accessibilityLabel(hit.displayName(showExtensions: showExtensions)).accessibilityAddTraits(
             model.selection.contains(hit.path) ? [.isSelected] : [])
     }
     private var fileTable: some View {

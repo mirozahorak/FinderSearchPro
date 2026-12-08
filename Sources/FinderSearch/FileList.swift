@@ -6,6 +6,7 @@ import AppKit
 @MainActor struct FileList: NSViewRepresentable {
     @ObservedObject var model: SearchModel
     @ObservedObject private var clipboard = FileClipboard.shared
+    @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
     let focusFiles: () -> Void
     let newTab: (URL) -> Void
     var addFavorite: (URL) -> Void = { _ in }
@@ -74,6 +75,8 @@ import AppKit
         var scrollObserver: NSObjectProtocol?
         private var restoredRoute: String?
         private var displayedTab: UUID?
+        private var displayedExtensions: Bool?
+        private var displayedSearchMode: Bool?
         init(_ parent: FileList) { self.parent = parent }
         func update() {
             guard let table else { return }
@@ -117,7 +120,11 @@ import AppKit
             let next = parent.model.sortedHits
             table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier("where"))?.isHidden =
                 !parent.model.isSearch
-            if items != next {
+            if items != next || displayedExtensions != parent.showExtensions
+                || displayedSearchMode != parent.model.isSearch
+            {
+                displayedExtensions = parent.showExtensions
+                displayedSearchMode = parent.model.isSearch
                 items = next;
                 rowByPath = Dictionary(
                     items.enumerated().map { ($0.element.path, $0.offset) },
@@ -191,7 +198,8 @@ import AppKit
             cell.path = hit.path
             cell.alphaValue = parent.clipboard.opacity(for: hit.path)
             switch key {
-            case "name": cell.textField?.stringValue = hit.name
+            case "name":
+                cell.textField?.stringValue = hit.displayName(showExtensions: parent.showExtensions)
             case "modified":
                 cell.textField?.stringValue =
                     hit.metadataPending == true
@@ -206,10 +214,11 @@ import AppKit
             cell.textField?.textColor = key == "name" ? .labelColor : .secondaryLabelColor
             cell.textField?.alignment = key == "size" ? .right : .left
             if key == "name" {
-                cell.tagView?.configure(hit.metadataPending == true ? nil : hit.url)
+                let canRead = parent.model.allowsAutomaticFileReads(for: hit)
+                cell.tagView?.configure(canRead ? hit.url : nil)
                 cell.imageView?.image = FileIcons.shared.placeholder(hit, size: .row)
                 cell.iconTask?.cancel()
-                guard hit.metadataPending != true else { cell.iconTask = nil; return cell }
+                guard canRead else { cell.iconTask = nil; return cell }
                 cell.iconTask = Task { @MainActor [weak cell] in
                     guard let icon = await FileIcons.shared.load(hit, size: .row) else { return }
                     guard !Task.isCancelled, let cell, cell.path == hit.path else { return }

@@ -42,6 +42,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleShortVersionString</key><string>0.4.9</string>
 <key>CFBundleVersion</key><string>0.4.9</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

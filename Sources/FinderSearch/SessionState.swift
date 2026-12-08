@@ -13,6 +13,9 @@ struct TabSession: Codable, Equatable {
     var selection: Set<String>
     var scrollAnchor: String?
     var scrollOffset: Double
+    var fileType: String?
+    var filters: SearchFilters?
+    var usesDefaultSearchScope: Bool?
 
     @MainActor init(_ model: SearchModel) {
         path = model.location.path; route = model.route; query = model.query; scope = model.scope
@@ -20,16 +23,28 @@ struct TabSession: Codable, Equatable {
         sort = model.sort.rawValue; ascending = model.ascending; hidden = model.showHidden
         selection = model.selection; scrollAnchor = model.scrollAnchor
         scrollOffset = model.scrollOffset
+        fileType = model.fileType; filters = model.filters
+        usesDefaultSearchScope = model.usesDefaultSearchScope
     }
 
     @MainActor func restore() -> SearchModel {
         let model = SearchModel()
         model.navigate(URL(fileURLWithPath: path, isDirectory: true))
-        if route == "recents" || route.hasPrefix("tag:") { model.sidebar(route) }
-        model.scope = scope; model.query = query
+        if let folder = SmartFolders.shared.folders.first(where: { $0.route == route }) {
+            model.openSmartFolder(folder)
+        } else {
+            if route == "recents" || route.hasPrefix("tag:") { model.sidebar(route) }
+            if usesDefaultSearchScope == false
+                || (usesDefaultSearchScope == nil && (!scope.isEmpty || !query.isEmpty))
+            { model.scope = scope }
+            model.fileType = fileType ?? ""
+            model.filters = filters ?? SearchFilters()
+            model.query = query
+            model.showHidden = hidden
+            model.sort = FileSort(rawValue: sort) ?? .name
+            model.ascending = ascending
+        }
         model.viewMode = FileViewMode(rawValue: view) ?? .icons
-        model.sort = FileSort(rawValue: sort) ?? .name
-        model.ascending = ascending; model.showHidden = hidden
         model.selection = selection; model.scrollAnchor = scrollAnchor
         model.scrollOffset = scrollOffset
         return model

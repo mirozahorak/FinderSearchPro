@@ -14,7 +14,28 @@ enum FullDiskAccess {
     }
 }
 
+enum ProtectedFolder {
+    static func allowsBrowsingMetadata(_ path: String, from location: String, home: String = NSHomeDirectory()) -> Bool {
+        let protectedRoots = [
+            "Documents", "Desktop", "Downloads", "Library/Mobile Documents", "Library/CloudStorage",
+            "Library/Containers", "Library/Group Containers", "Pictures/Photos Library.photoslibrary",
+        ].map { home + "/" + $0 }
+        guard let root = protectedRoots.first(where: { contains(path, in: $0) }) else { return true }
+        return contains(location, in: root)
+    }
+
+    private static func contains(_ path: String, in root: String) -> Bool {
+        path == root || path.hasPrefix(root + "/")
+    }
+}
+
 extension Hit {
+    func displayName(showExtensions: Bool) -> String {
+        guard !showExtensions, !isFolder, !url.pathExtension.isEmpty else { return name }
+        let stem = (name as NSString).deletingPathExtension
+        return stem.isEmpty ? name : stem
+    }
+
     var isFolder: Bool {
         kind == "dir"
             && !(UTType(filenameExtension: url.pathExtension)?.conforms(to: .package) ?? false)

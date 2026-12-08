@@ -63,10 +63,11 @@ struct SidebarState: Equatable {
     let volumes: [MountedVolume]
     let ejectingVolumes: Set<String>
     let showDiskAccessHint: Bool
+    let smartFolders: [SmartFolder]
 
     init(
         route: String, favorites: [String], volumes: [MountedVolume], ejectingVolumes: Set<String>,
-        showDiskAccessHint: Bool
+        showDiskAccessHint: Bool, smartFolders: [SmartFolder] = []
     ) {
         let home = NSHomeDirectory()
         let fixedRoutes =
@@ -77,11 +78,13 @@ struct SidebarState: Equatable {
             + SidebarTags.values.map { "tag:" + $0.0 }
         // An ordinary child folder selects no sidebar row. Moving between such
         // folders should leave the entire sidebar untouched.
-        selection = (fixedRoutes + favorites + volumes.map(\.id)).contains(route) ? route : nil
+        selection = (fixedRoutes + favorites + volumes.map(\.id) + smartFolders.map(\.route))
+            .contains(route) ? route : nil
         self.favorites = favorites
         self.volumes = volumes
         self.ejectingVolumes = ejectingVolumes
         self.showDiskAccessHint = showDiskAccessHint
+        self.smartFolders = smartFolders
     }
 }
 
@@ -94,6 +97,8 @@ struct BrowserSidebar: View, Equatable {
     let addFavoriteFolders: ([URL]) async -> Bool
     @State private var folderDropTargeted = false
     let eject: (MountedVolume) -> Void
+    let renameSmartFolder: (SmartFolder) -> Void
+    let removeSmartFolder: (SmartFolder) -> Void
     private let home = NSHomeDirectory()
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -150,6 +155,18 @@ struct BrowserSidebar: View, Equatable {
                                 moveFavorites(IndexSet(integer: from), to > from ? to + 1 : to)
                             }
                         }
+                }
+            }
+            if !state.smartFolders.isEmpty {
+                Section("Smart Folders") {
+                    ForEach(state.smartFolders) { folder in
+                        row(folder.name, "folder.badge.gearshape", folder.route)
+                            .contextMenu {
+                                Button("Open") { select(folder.route) }
+                                Button("Rename…") { renameSmartFolder(folder) }
+                                Button("Remove Smart Folder") { removeSmartFolder(folder) }
+                            }
+                    }
                 }
             }
             Section("Locations") {

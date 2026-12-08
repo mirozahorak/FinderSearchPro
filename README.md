@@ -18,6 +18,8 @@ preview files, and manage your files in a familiar macOS interface.
 
 - **Find files quickly.** Fuzzy matching, relevance ranking, folder scope, and
   filters like `ext:pdf` and `mtime:<7d`.
+- **Save useful searches.** Combine rules with nested All, Any, or None groups,
+  then save the search and its sort order as a Smart Folder in the sidebar.
 - **Browse your way.** Icon, list, column, and gallery views, Quick Look previews,
   and tabs that restore when you reopen the app.
 - **Get file work done.** Drag selection, copy and move, batch rename, ZIP tools,
@@ -72,8 +74,8 @@ Apple Silicon is verified; Intel builds remain unverified.
 
 ## Current limits
 
-FinderSearch is still early. Content search, AirDrop, Finder extensions, saved
-smart folders, folder merging, and persistent undo history aren't supported yet.
+FinderSearch is still early. Content search, AirDrop, Finder extensions, folder
+merging, and persistent undo history aren't supported yet.
 Slow disks and cloud providers can still take time.
 
 ## License & credits

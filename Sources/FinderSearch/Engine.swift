@@ -2,6 +2,11 @@ import Foundation
 import Darwin
 
 struct Hit: Decodable, Identifiable, Hashable {
+    static func indexPath(_ path: String) -> String {
+        path.hasPrefix("/private/var/") || path.hasPrefix("/private/tmp/")
+            ? String(path.dropFirst("/private".count)) : path
+    }
+
     var id: String { path }
     let path: String
     let kind: String
@@ -24,6 +29,7 @@ struct Reply: Decodable {
     let took_us: UInt64?
     let entries: Int?
     let full_disk_access: Bool?
+    var next: Int? = nil
 }
 
 protocol SearchService: Sendable {
