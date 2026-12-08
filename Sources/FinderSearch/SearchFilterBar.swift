@@ -148,25 +148,41 @@ struct SearchFilterBar: View {
                         Text("Match \(group.mode.rawValue.lowercased())")
                             .foregroundStyle(.secondary)
                         ForEach(group.conditions.filter(\.isActive)) { condition in
-                            filterChip(condition.summary)
+                            filterChip(condition.summary) {
+                                model.filters.group.conditions.removeAll { $0.id == condition.id }
+                            }
                         }
                     }
-                    if model.showHidden { filterChip("Hidden Files") }
-                    if model.filters.includeContainerContents { filterChip("Package and Container Contents") }
+                    if model.showHidden {
+                        filterChip("Hidden Files") { model.showHidden = false }
+                    }
+                    if model.filters.includeContainerContents {
+                        filterChip("Package and Container Contents") { model.filters.includeContainerContents = false }
+                    }
                 }
             }
             Button("Edit Filters", action: expand).buttonStyle(.borderless)
         }
     }
 
-    private func filterChip(_ title: String) -> some View {
-        Text(title)
-            .lineLimit(1)
-            .frame(maxWidth: 250, alignment: .leading)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
+    private func filterChip(_ title: String, remove: @escaping () -> Void) -> some View {
+        Button(action: remove) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .lineLimit(1)
+                    .frame(maxWidth: 230, alignment: .leading)
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 22)
             .background(.quaternary, in: Capsule())
-            .help(title)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remove \(title)")
+        .help("Remove \(title)")
     }
 }
 
@@ -218,6 +234,7 @@ private struct SearchRuleGroupEditor: View {
             VStack(alignment: .leading, spacing: 8) {
                 if !group.conditions.isEmpty { matchControl }
                 actions
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
     }
