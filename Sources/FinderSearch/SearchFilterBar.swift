@@ -470,14 +470,29 @@ private struct FilterRemoveButton: View {
 private struct RuleAttributePicker: View {
     @Binding var rule: SearchRule
     @State private var showChoices = false
+    @State private var attributeQuery = ""
+    @FocusState private var searchFocused: Bool
 
     private var title: String {
         if rule.field != .metadata { return rule.field.title }
         return rule.spotlightPreset?.title ?? "Custom Key"
     }
 
+    private var query: String { attributeQuery.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var fileAttributes: [SearchRuleField] {
+        SearchRuleField.allCases.filter { $0 != .metadata && matches($0.title) }
+    }
+
+    private var presets: [SpotlightAttributePreset] {
+        SpotlightAttributePreset.all.filter { matches($0.title, $0.description, $0.key) }
+    }
+
     var body: some View {
-        Button { showChoices.toggle() } label: {
+        Button {
+            attributeQuery = ""
+            showChoices.toggle()
+        } label: {
             HStack(spacing: 6) {
                 if rule.field == .metadata {
                     Image(systemName: "sparkle").foregroundStyle(.secondary)
@@ -495,26 +510,69 @@ private struct RuleAttributePicker: View {
         .accessibilityValue(title)
         .help(rule.spotlightPreset?.description ?? "Choose a file or Spotlight attribute")
         .popover(isPresented: $showChoices, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 0) {
-                ScrollView {
+            choices
+        }
+    }
+
+    private var choices: some View {
+        let fields = fileAttributes
+        let matches = presets
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("Search attributes", text: $attributeQuery)
+                    .textFieldStyle(.plain)
+                    .focused($searchFocused)
+                    .onSubmit {
+                        guard fields.count + matches.count == 1 else { return }
+                        if let field = fields.first { selectField(field) }
+                        if let preset = matches.first { selectSpotlight(preset) }
+                    }
+                    .submitScope()
+                if !attributeQuery.isEmpty {
+                    Button {
+                        attributeQuery = ""
+                        searchFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear attribute search")
+                }
+            }
+            .padding(10)
+            Divider()
+            ScrollView {
+                if fields.isEmpty && matches.isEmpty {
+                    Text("No matching attributes")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                } else {
                     VStack(alignment: .leading, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            heading("File Attributes")
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 2) {
-                                ForEach(SearchRuleField.allCases.filter { $0 != .metadata }, id: \.self) { field in
-                                    AttributeChoice(title: field.title, selected: rule.field == field) {
-                                        selectField(field)
+                        if !fields.isEmpty {
+                            VStack(alignment: .leading, spacing: 3) {
+                                heading("File Attributes")
+                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 2) {
+                                    ForEach(fields, id: \.self) { field in
+                                        AttributeChoice(title: field.title, selected: rule.field == field) {
+                                            selectField(field)
+                                        }
                                     }
                                 }
                             }
                         }
                         ForEach(SpotlightAttributePreset.Category.allCases, id: \.self) { category in
-                            VStack(alignment: .leading, spacing: 2) {
-                                heading(category == .common ? "Spotlight" : category.rawValue)
-                                ForEach(SpotlightAttributePreset.all.filter { $0.category == category }) { preset in
-                                    AttributeChoice(title: preset.title, detail: preset.description,
-                                                    selected: rule.spotlightPreset?.id == preset.id) {
-                                        selectSpotlight(preset)
+                            let categoryPresets = matches.filter { $0.category == category }
+                            if !categoryPresets.isEmpty {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    heading(category == .common ? "Spotlight" : category.rawValue)
+                                    ForEach(categoryPresets) { preset in
+                                        AttributeChoice(title: preset.title, detail: preset.description,
+                                                        selected: rule.spotlightPreset?.id == preset.id) {
+                                            selectSpotlight(preset)
+                                        }
                                     }
                                 }
                             }
@@ -522,16 +580,22 @@ private struct RuleAttributePicker: View {
                     }
                     .padding(9)
                 }
-                .frame(height: 340)
-                Divider()
-                AttributeChoice(title: "Custom Spotlight Attribute…", detail: "Enter the key for an indexed attribute.",
-                                selected: rule.field == .metadata && rule.spotlightPreset == nil) {
-                    selectSpotlight(nil)
-                }
-                .padding(9)
             }
-            .frame(width: 365)
+            .id(query)
+            .frame(height: query.isEmpty ? 320 : 225)
+            Divider()
+            AttributeChoice(title: "Custom Spotlight Attribute…", detail: "Enter the key for an indexed attribute.",
+                            selected: rule.field == .metadata && rule.spotlightPreset == nil) {
+                selectSpotlight(nil)
+            }
+            .padding(9)
         }
+        .frame(width: 365)
+        .defaultFocus($searchFocused, true)
+    }
+
+    private func matches(_ text: String...) -> Bool {
+        query.isEmpty || text.contains { $0.localizedStandardContains(query) }
     }
 
     private func heading(_ title: String) -> some View {
