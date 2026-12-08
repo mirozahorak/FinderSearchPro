@@ -201,6 +201,7 @@ struct BrowserView: View {
     @AppStorage(BrowserPreferences.extensionsKey) private var showExtensions = true
     @AppStorage(BrowserPreferences.searchScopeKey) private var preferredSearchScope = ""
     @AppStorage(BrowserPreferences.searchFolderKey) private var preferredSearchFolder = ""
+    @AppStorage(ResultGroupingPreferences.projectsKey) private var projectFolders = Data()
     private let tags = SidebarTags.values
     private var activeSmartFolder: SmartFolder? {
         smartFolders.folders.first { $0.id == model.smartFolderID }
@@ -294,10 +295,18 @@ struct BrowserView: View {
                             }
                         }
                         Toggle("Ascending", isOn: $model.ascending)
+                        if model.isSearch {
+                            Picker("Group Results By", selection: $model.resultGrouping) {
+                                ForEach(ResultGrouping.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }
+                            Divider()
+                        }
                         Toggle("Show Hidden Files", isOn: $model.showHidden)
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
-                    }.help("Sort")
+                    }
+                    .accessibilityLabel("Sort and Group")
+                    .help("Sort and Group")
                 }
                 ToolbarItem {
                     ShareLink(items: model.selectedItems.map(\.url)) {
@@ -369,6 +378,9 @@ struct BrowserView: View {
         }
         .onChange(of: preferredSearchScope) { _, _ in refreshDefaultScope() }
         .onChange(of: preferredSearchFolder) { _, _ in refreshDefaultScope() }
+        .onChange(of: projectFolders) { _, _ in
+            for tab in workspace.tabs where tab.resultGrouping == .project { tab.refreshResultGroups() }
+        }
         .onChange(of: smartFolders.folders) { _, _ in
             if model.smartFolderID != nil && activeSmartFolder == nil { model.detachSmartFolder() }
         }
@@ -429,7 +441,8 @@ struct BrowserView: View {
                         ? -1
                         : event.keyCode == 124 ? 1 : event.keyCode == 125 ? stride : -stride
                     model.moveSelection(
-                        by: delta, extending: event.modifierFlags.contains(.shift))
+                        by: delta, extending: event.modifierFlags.contains(.shift),
+                        verticallyInGrid: model.viewMode == .icons && event.keyCode >= 125 ? stride : nil)
                     return nil
                 }
             }
@@ -463,7 +476,7 @@ struct BrowserView: View {
     private func saveSmartFolder() {
         let query = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
         smartFolderDraft = SmartFolder(id: UUID(), name: query, criteria: model.searchCriteria,
-                                       sort: model.sort, ascending: model.ascending)
+                                       sort: model.sort, ascending: model.ascending, grouping: model.resultGrouping)
     }
 
     private func updateSmartFolder() {
@@ -471,6 +484,7 @@ struct BrowserView: View {
         folder.criteria = model.searchCriteria
         folder.sort = model.sort
         folder.ascending = model.ascending
+        folder.grouping = model.resultGrouping
         smartFolders.save(folder)
     }
     @ViewBuilder private var fileContent: some View {
@@ -526,7 +540,18 @@ struct BrowserView: View {
                     columns: [GridItem(.adaptive(minimum: appearance.gridCellWidth), spacing: appearance.gridSpacing)],
                     alignment: .leading, spacing: appearance.gridSpacing + 4
                 ) {
-                    ForEach(model.sortedHits) { hit in iconCell(hit) }
+                    if let groups = model.groupedResults?.sections {
+                        ForEach(groups) { group in
+                            Section {
+                                ForEach(group.hits) { hit in iconCell(hit) }
+                            } header: {
+                                ResultGroupHeading(group: group)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    } else {
+                        ForEach(model.sortedHits) { hit in iconCell(hit) }
+                    }
                 }.scrollTargetLayout().padding(18)
                     .frame(minHeight: minHeight, alignment: .top)
                     .marqueeSelection(model: model, focusFiles: focusFiles)

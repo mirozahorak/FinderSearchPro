@@ -16,6 +16,7 @@ struct TabSession: Codable, Equatable {
     var fileType: String?
     var filters: SearchFilters?
     var usesDefaultSearchScope: Bool?
+    var resultGrouping: ResultGrouping?
 
     @MainActor init(_ model: SearchModel) {
         path = model.location.path; route = model.route; query = model.query; scope = model.scope
@@ -25,6 +26,7 @@ struct TabSession: Codable, Equatable {
         scrollOffset = model.scrollOffset
         fileType = model.fileType; filters = model.filters
         usesDefaultSearchScope = model.usesDefaultSearchScope
+        resultGrouping = model.resultGrouping
     }
 
     @MainActor func restore() -> SearchModel {
@@ -45,6 +47,7 @@ struct TabSession: Codable, Equatable {
             model.ascending = ascending
         }
         model.viewMode = FileViewMode(rawValue: view) ?? .icons
+        if let resultGrouping { model.resultGrouping = resultGrouping }
         model.selection = selection; model.scrollAnchor = scrollAnchor
         model.scrollOffset = scrollOffset
         return model

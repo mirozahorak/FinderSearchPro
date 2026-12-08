@@ -54,11 +54,14 @@ struct BrowserSettings: View {
     @AppStorage(BrowserPreferences.searchScopeKey) private var scope = BrowserPreferences.Scope.mac
     @AppStorage(BrowserPreferences.searchFolderKey) private var searchFolder = NSHomeDirectory()
     @AppStorage(BrowserPreferences.restoreKey) private var restore = true
+    @AppStorage(ResultGroupingPreferences.defaultKey) private var defaultGrouping = ResultGrouping.none
+    @AppStorage(ResultGroupingPreferences.projectsKey) private var projects = Data()
 
     var body: some View {
         TabView {
             general.tabItem { Label("General", systemImage: "gearshape") }
             AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintbrush") }
+            search.tabItem { Label("Search", systemImage: "magnifyingglass") }
         }
         .frame(width: 550, height: 610)
     }
@@ -77,6 +80,15 @@ struct BrowserSettings: View {
                 }
                 Toggle("Use the same folder for new tabs", isOn: $newTabsUseDefault)
                 Toggle("Restore browsing session on launch", isOn: $restore)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var search: some View {
+        let projectFolders = ResultGroupingPreferences.projectFolders(in: projects)
+        return Form {
+            Section("Search Location") {
                 Picker("Search by default in", selection: $scope) {
                     Text("This Mac").tag(BrowserPreferences.Scope.mac)
                     Text("Current Folder").tag(BrowserPreferences.Scope.currentFolder)
@@ -88,8 +100,40 @@ struct BrowserSettings: View {
                     }
                 }
             }
+            Section("Result Grouping") {
+                Picker("Default Result Grouping", selection: $defaultGrouping) {
+                    ForEach(ResultGrouping.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            }
+            Section {
+                ForEach(projectFolders, id: \.self) { path in
+                    LabeledContent {
+                        Button {
+                            storeProjectFolders(projectFolders.filter { $0 != path })
+                        } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Remove \((path as NSString).lastPathComponent)")
+                    } label: {
+                        Text((path as NSString).abbreviatingWithTildeInPath)
+                            .lineLimit(1).truncationMode(.middle).help(path)
+                    }
+                }
+                Button("Add Project Location…") {
+                    BrowserPreferences.chooseFolder(startingAt: projectFolders.last ?? NSHomeDirectory()) { path in
+                        if !projectFolders.contains(path) { storeProjectFolders(projectFolders + [path]) }
+                    }
+                }
+            } header: {
+                Text("Project Locations")
+            } footer: {
+                Text("Each subfolder of a project location is a project. Common locations such as Projects and Developer are recognized automatically.")
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private func storeProjectFolders(_ folders: [String]) {
+        if let data = try? JSONEncoder().encode(folders) { projects = data }
     }
 
     private func folderRow(_ title: String, path: String, choose: @escaping () -> Void) -> some View {

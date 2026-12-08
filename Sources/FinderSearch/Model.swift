@@ -99,6 +99,12 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
     let springLoader = SpringLoader()
     @Published private(set) var renaming: Hit?
     @Published var viewMode = BrowserPreferences.view()
+    @Published var resultGrouping = ResultGroupingPreferences.defaultGroup() {
+        didSet { if oldValue != resultGrouping { refreshResultGroups() } }
+    }
+    @Published private(set) var groupedResults: GroupedResults? {
+        didSet { rowIndex = nil; selectedCache = nil }
+    }
     @Published var sort: FileSort = .name { didSet { invalidateDerived(preserveOrder: true) } }
     @Published var ascending = true { didSet { invalidateDerived(preserveOrder: true) } }
     @Published var showHidden = false { didSet { invalidateDerived(); schedule() } }
@@ -143,7 +149,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
     private var prefetchTask: Task<Void, Never>?
     private var mutationError: String?
     @Published private var sortedCache: [Hit]? {
-        didSet { rowIndex = nil; selectedCache = nil }
+        didSet { rowIndex = nil; selectedCache = nil; refreshResultGroups() }
     }
     private var visibleCache: [Hit]? {
         didSet { rowIndex = nil; selectedCache = nil }
@@ -167,6 +173,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
     private var orderingCache: FileOrdering.Cache?
     private var orderingTask: Task<Void, Never>?
     private var orderingGeneration = 0
+    private var groupingTask: Task<Void, Never>?
     private var selectedCache: [Hit]?
     private struct SnapshotKey: Hashable { let route: String; let hidden: Bool }
     private struct Snapshot {
@@ -213,6 +220,23 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
         orderingCache = prepared
         sortedCache = prepared.ordered
         sorting = false
+    }
+
+    func refreshResultGroups() {
+        groupingTask?.cancel()
+        if groupedResults != nil { groupedResults = nil }
+        let grouping = resultGrouping
+        guard isSearch, grouping != .none, let ordered = sortedCache, !ordered.isEmpty else { return }
+        let roots = grouping == .project ? ResultGroupingPreferences.projectFolders() : []
+        groupingTask = Task { [weak self] in
+            do {
+                let results = try await BackgroundWork.run {
+                    ResultGrouping.sections(for: ordered, by: grouping, projectRoots: roots)
+                }
+                guard !Task.isCancelled else { return }
+                self?.groupedResults = results
+            } catch {}
+        }
     }
     private var generation = 0
     private var statusStarted = false
@@ -287,6 +311,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
         showHidden = folder.criteria.showHidden
         sort = folder.sort ?? .relevance
         ascending = folder.ascending ?? true
+        resultGrouping = folder.grouping ?? .none
         hits = []; extraHits = []; selection = []
         changingLocation = false
         schedule(immediate: true)
@@ -333,6 +358,7 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
         return result
     }
     var sortedHits: [Hit] {
+        if let groupedResults { return groupedResults.ordered }
         if let sortedCache { return sortedCache }
         if let visibleCache { return visibleCache }
         // Rows stay usable while their requested ordering is prepared off-thread.
@@ -364,13 +390,19 @@ struct FileJournal { let name: String; let operations: [FileMutation] }
             focusedPath = hit.path; selection = [hit.path]; selectionAnchor = hit.path
         }
     }
-    func moveSelection(by delta: Int, extending: Bool) {
+    func moveSelection(by delta: Int, extending: Bool, verticallyInGrid columns: Int? = nil) {
         let items = sortedHits
         guard !items.isEmpty else { return }
         let rows = rowsByPath
         let current = focusedPath.flatMap { rows[$0] }
+        let offset: Int
+        if let current, let columns, let groupedResults {
+            offset = groupedResults.verticalGridOffset(from: current, by: delta < 0 ? -1 : 1, columns: columns)
+        } else {
+            offset = delta
+        }
         let next =
-            current.map { min(items.count - 1, max(0, $0 + delta)) }
+            current.map { min(items.count - 1, max(0, $0 + offset)) }
             ?? (delta < 0 ? items.count - 1 : 0)
         let target = items[next].path
         if extending {

@@ -128,7 +128,8 @@ struct SearchFilterBar: View {
                 Button("Save Changes", action: updateSaved)
                     .disabled(savedFolder.criteria == model.searchCriteria
                               && (savedFolder.sort ?? .relevance) == model.sort
-                              && (savedFolder.ascending ?? true) == model.ascending)
+                              && (savedFolder.ascending ?? true) == model.ascending
+                              && (savedFolder.grouping ?? .none) == model.resultGrouping)
                 Button("Save as New Smart Folder…", action: saveNew)
             }
             .fixedSize()

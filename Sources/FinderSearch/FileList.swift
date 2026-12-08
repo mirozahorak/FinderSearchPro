@@ -49,10 +49,7 @@ import AppKit
         marquee.frame = table.bounds
         marquee.autoresizingMask = [.width, .height]
         marquee.table = table
-        marquee.pathForRow = { [weak coordinator] row in
-            guard let coordinator, coordinator.items.indices.contains(row) else { return nil }
-            return coordinator.items[row].path
-        }
+        marquee.pathForRow = { [weak coordinator] row in coordinator?.hit(at: row)?.path }
         table.addSubview(marquee)
         scroll.contentView.postsBoundsChangedNotifications = true
         coordinator.scrollObserver = NotificationCenter.default.addObserver(
@@ -70,7 +67,14 @@ import AppKit
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         var parent: FileList
         weak var table: BrowserTable?
-        fileprivate var items: [Hit] = []
+        private enum GroupedRow {
+            case header(ResultGroup)
+            case file(Hit)
+        }
+        private var items: [Hit] = []
+        private var sections: [ResultGroup] = []
+        private var groupedRows: [GroupedRow]?
+        private var rowCount: Int { groupedRows?.count ?? items.count }
         private var rowByPath: [String: Int] = [:]
         private var updating = false
         private weak var renameField: RenameTextField?
@@ -82,6 +86,21 @@ import AppKit
         private var displayedSearchMode: Bool?
         private var displayedAppearance: RowAppearance?
         init(_ parent: FileList) { self.parent = parent }
+
+        fileprivate func hit(at row: Int) -> Hit? {
+            if let groupedRows {
+                guard groupedRows.indices.contains(row), case .file(let hit) = groupedRows[row] else { return nil }
+                return hit
+            }
+            return items.indices.contains(row) ? items[row] : nil
+        }
+
+        private func group(at row: Int) -> ResultGroup? {
+            guard let groupedRows, groupedRows.indices.contains(row),
+                  case .header(let section) = groupedRows[row] else { return nil }
+            return section
+        }
+
         func update() {
             guard let table else { return }
             table.marquee.configure(
@@ -90,11 +109,11 @@ import AppKit
             // Update existing cells without reloading rows or interrupting editing.
             let visible = table.rows(in: table.visibleRect)
             if visible.location != NSNotFound {
-                for row in visible.location..<NSMaxRange(visible) where items.indices.contains(row)
-                {
+                for row in visible.location..<NSMaxRange(visible) {
+                    guard let hit = hit(at: row) else { continue }
                     for column in 0..<table.numberOfColumns {
                         table.view(atColumn: column, row: row, makeIfNecessary: false)?.alphaValue =
-                            parent.clipboard.opacity(for: items[row].path)
+                            parent.clipboard.opacity(for: hit.path)
                     }
                 }
             }
@@ -122,9 +141,10 @@ import AppKit
             if renameField?.editingPath != nil { renameField?.cancelEditing() }
             updating = true; defer { updating = false }
             let next = parent.model.sortedHits
+            let nextSections = parent.model.groupedResults?.sections ?? []
             table.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier("where"))?.isHidden =
                 !parent.model.isSearch
-            if items != next || displayedExtensions != parent.showExtensions
+            if items != next || sections != nextSections || displayedExtensions != parent.showExtensions
                 || displayedSearchMode != parent.model.isSearch || displayedAppearance != parent.appearance
             {
                 if displayedAppearance != parent.appearance {
@@ -135,10 +155,14 @@ import AppKit
                 }
                 displayedExtensions = parent.showExtensions
                 displayedSearchMode = parent.model.isSearch
-                items = next;
-                rowByPath = Dictionary(
-                    items.enumerated().map { ($0.element.path, $0.offset) },
-                    uniquingKeysWith: { first, _ in first })
+                items = next
+                sections = nextSections
+                groupedRows = sections.isEmpty ? nil : sections.flatMap { group in
+                    [.header(group)] + group.hits.map(GroupedRow.file)
+                }
+                rowByPath = Dictionary((0..<rowCount).compactMap { row in
+                    hit(at: row).map { ($0.path, row) }
+                }, uniquingKeysWith: { first, _ in first })
                 table.reloadData()
             }
             let selected = IndexSet(parent.model.selection.compactMap { rowByPath[$0] })
@@ -186,19 +210,23 @@ import AppKit
             guard !updating, let table, let clip = table.enclosingScrollView?.contentView,
                 !parent.model.loading
             else { return }
-            let row = table.row(at: NSPoint(x: 1, y: clip.bounds.minY + 1))
-            guard items.indices.contains(row) else { return }
+            var row = table.row(at: NSPoint(x: 1, y: clip.bounds.minY + 1))
+            if group(at: row) != nil { row += 1 }
+            guard let hit = hit(at: row) else { return }
             parent.model.scrollOffset = max(0, clip.bounds.minY - table.rect(ofRow: row).minY)
-            if parent.model.scrollAnchor != items[row].path {
-                parent.model.scrollAnchor = items[row].path
+            if parent.model.scrollAnchor != hit.path {
+                parent.model.scrollAnchor = hit.path
             }
         }
         deinit {
             if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
         }
-        func numberOfRows(in tableView: NSTableView) -> Int { items.count }
+        func numberOfRows(in tableView: NSTableView) -> Int { rowCount }
+        func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { group(at: row) != nil }
+        func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { hit(at: row) != nil }
+
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            guard parent.appearance.background == .tinted else { return nil }
+            guard parent.appearance.background == .tinted, group(at: row) == nil else { return nil }
             let id = NSUserInterfaceItemIdentifier("tintedFileRow")
             let view = tableView.makeView(withIdentifier: id, owner: self) as? TintedFileRow
                 ?? TintedFileRow()
@@ -210,8 +238,20 @@ import AppKit
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int)
             -> NSView?
         {
-            guard items.indices.contains(row), let tableColumn else { return nil }
-            let key = tableColumn.identifier.rawValue, hit = items[row]
+            if let group = group(at: row) {
+                let id = NSUserInterfaceItemIdentifier("resultGroupHeader")
+                let cell = tableView.makeView(withIdentifier: id, owner: self) as? FileCell
+                    ?? FileCell(identifier: id, withIcon: false)
+                let detail = group.detail.map { "   \($0)" } ?? ""
+                cell.textField?.stringValue = "\(group.title)   ·   \(group.hits.count)\(detail)"
+                cell.textField?.font = .systemFont(ofSize: parent.appearance.fontSize, weight: .semibold)
+                cell.textField?.textColor = .secondaryLabelColor
+                cell.toolTip = group.detail ?? group.title
+                cell.setAccessibilityLabel(cell.textField?.stringValue)
+                return cell
+            }
+            guard let hit = hit(at: row), let tableColumn else { return nil }
+            let key = tableColumn.identifier.rawValue
             let cell =
                 tableView.makeView(withIdentifier: tableColumn.identifier, owner: self) as? FileCell
                 ?? FileCell(identifier: tableColumn.identifier, withIcon: key == "name")
@@ -262,10 +302,7 @@ import AppKit
             guard !updating, let table else { return }
             parent.model.cancelRename()
             parent.focusFiles(); table.window?.makeFirstResponder(table)
-            parent.model.selection = Set(
-                table.selectedRowIndexes.compactMap {
-                    items.indices.contains($0) ? items[$0].path : nil
-                })
+            parent.model.selection = Set(table.selectedRowIndexes.compactMap { hit(at: $0)?.path })
         }
         func tableView(
             _ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]
@@ -280,24 +317,23 @@ import AppKit
             parent.model.ascending = descriptor.ascending
         }
         @objc func openClicked() {
-            guard let table, items.indices.contains(table.clickedRow) else { return }
-            parent.model.open(items[table.clickedRow])
+            guard let table, let hit = hit(at: table.clickedRow) else { return }
+            parent.model.open(hit)
         }
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int)
             -> NSPasteboardWriting?
-        { items.indices.contains(row) ? items[row].url as NSURL : nil }
+        { hit(at: row).map { $0.url as NSURL } }
         func tableView(
             _ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
             proposedDropOperation operation: NSTableView.DropOperation
         ) -> NSDragOperation {
             guard !parent.model.busy else { parent.model.springLoader.cancel(); return [] }
-            parent.model.hoverFolder(
-                operation == .on && items.indices.contains(row) && items[row].isFolder
-                    ? items[row].url : nil)
+            let folder = hit(at: row).flatMap { $0.isFolder ? $0.url : nil }
+            parent.model.hoverFolder(operation == .on ? folder : nil)
             if operation == .on {
-                guard items.indices.contains(row), items[row].isFolder else { return [] }
+                guard folder != nil else { return [] }
             } else {
-                guard row >= items.count, parent.model.canWriteHere else { return [] }
+                guard row >= rowCount, parent.model.canWriteHere else { return [] }
                 tableView.setDropRow(-1, dropOperation: .on)
             }
             return NSEvent.modifierFlags.contains(.option)
@@ -309,9 +345,9 @@ import AppKit
         ) -> Bool {
             parent.model.springLoader.cancel()
             let destination: URL
-            if operation == .on && items.indices.contains(row) && items[row].isFolder {
-                destination = items[row].url
-            } else if parent.model.canWriteHere && (row == -1 || row >= items.count) {
+            if operation == .on, let hit = hit(at: row), hit.isFolder {
+                destination = hit.url
+            } else if parent.model.canWriteHere && (row == -1 || row >= rowCount) {
                 destination = parent.model.location
             } else {
                 return false
@@ -342,7 +378,8 @@ import AppKit
                 return item
             }
             menu.autoenablesItems = false
-            if !items.indices.contains(row) {
+            if group(at: row) != nil { return menu }
+            guard let hit = hit(at: row) else {
                 let writable = model.canWriteHere && !model.busy
                 add("New Folder", enabled: writable) { model.newFolder() }
                 add("New Text File", enabled: writable) { model.newTextFile() }
@@ -371,7 +408,6 @@ import AppKit
             if !table.selectedRowIndexes.contains(row) {
                 table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             }
-            let hit = items[row]
             add("Open") { model.open(hit) }
             if !hit.isFolder {
                 let applications = NSMenu(); applications.autoenablesItems = false

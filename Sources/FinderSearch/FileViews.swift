@@ -197,28 +197,16 @@ struct GalleryBrowser<RowMenu: View>: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 12) {
-                        ForEach(model.sortedHits) { hit in
-                            VStack(spacing: 5) {
-                                FileThumbnail(hit: hit, size: thumbnailSize,
-                                              allowFileAccess: model.allowsAutomaticFileReads(for: hit))
-                                FileNameLabel(model: model, hit: hit, centered: true, fontSize: fontSize)
-                                    .frame(width: max(thumbnailSize + 36, fontSize * 7))
-                            }.modifier(CutAppearance(path: hit.path)).padding(7)
-                                .background(
-                                    model.selection.contains(hit.path)
-                                        ? Color.accentColor.opacity(0.22) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 5)
-                                ).contentShape(Rectangle())
-                                .contextMenu { rowMenu(hit) }
-                                .modifier(
-                                    FileClickActions(
-                                        select: { select(hit) }, open: { model.open(hit) }
-                                    )
-                                ).draggable(hit.url).modifier(
-                                    FolderDropTarget(hit: hit, model: model)
-                                )
-                                .marqueeItem(hit.path, in: model.id)
-                                .id(hit.path)
+                        if let groups = model.groupedResults?.sections {
+                            ForEach(groups) { group in
+                                ResultGroupHeading(group: group, showsPath: false)
+                                    .frame(width: 108, alignment: .leading)
+                                    .padding(.leading, 8)
+                                    .overlay(alignment: .leading) { Divider() }
+                                ForEach(group.hits) { hit in thumbnail(hit) }
+                            }
+                        } else {
+                            ForEach(model.sortedHits) { hit in thumbnail(hit) }
                         }
                     }.scrollTargetLayout().padding(12)
                         .marqueeSelection(model: model, focusFiles: {})
@@ -229,6 +217,25 @@ struct GalleryBrowser<RowMenu: View>: View {
                     }
             }
         }
+    }
+
+    private func thumbnail(_ hit: Hit) -> some View {
+        VStack(spacing: 5) {
+            FileThumbnail(hit: hit, size: thumbnailSize, allowFileAccess: model.allowsAutomaticFileReads(for: hit))
+            FileNameLabel(model: model, hit: hit, centered: true, fontSize: fontSize)
+                .frame(width: max(thumbnailSize + 36, fontSize * 7))
+        }
+        .modifier(CutAppearance(path: hit.path))
+        .padding(7)
+        .background(model.selection.contains(hit.path) ? Color.accentColor.opacity(0.22) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle())
+        .contextMenu { rowMenu(hit) }
+        .modifier(FileClickActions(select: { select(hit) }, open: { model.open(hit) }))
+        .draggable(hit.url)
+        .modifier(FolderDropTarget(hit: hit, model: model))
+        .marqueeItem(hit.path, in: model.id)
+        .id(hit.path)
     }
 }
 struct FileColumn: Identifiable {

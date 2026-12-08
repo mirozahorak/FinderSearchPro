@@ -23,7 +23,7 @@ final class SearchCriteriaTests: XCTestCase {
         let filters = SearchFilters(fileExtension: "docx", folderName: "Contracts", pathContains: "2026")
         let criteria = SearchCriteria(scope: "/Projects", filters: filters, showHidden: true)
         let folder = SmartFolder(id: UUID(), name: "2026 contracts", criteria: criteria,
-                                 sort: .modified, ascending: false)
+                                 sort: .modified, ascending: false, grouping: .project)
         let engine = FilterRecordingEngine(sent: sent)
         let model = SearchModel(engine: engine)
 
@@ -34,6 +34,7 @@ final class SearchCriteriaTests: XCTestCase {
         XCTAssertEqual(model.searchCriteria, criteria)
         XCTAssertEqual(model.sort, .modified)
         XCTAssertFalse(model.ascending)
+        XCTAssertEqual(model.resultGrouping, .project)
         await fulfillment(of: [sent], timeout: 2)
         let captured = await engine.filters
         XCTAssertEqual(captured, criteria.request(limit: 1_000)["glob"] as? [String])
@@ -55,6 +56,7 @@ final class SearchCriteriaTests: XCTestCase {
         saved.criteria.filters.includeContainerContents = true
         saved.sort = .size
         saved.ascending = false
+        saved.grouping = .application
         store.save(saved)
 
         let restored = SmartFolders(defaults: defaults)
@@ -154,6 +156,7 @@ final class SearchCriteriaTests: XCTestCase {
         let folder = try JSONDecoder().decode(SmartFolder.self, from: data)
         XCTAssertNil(folder.sort)
         XCTAssertNil(folder.ascending)
+        XCTAssertNil(folder.grouping)
         XCTAssertEqual(folder.criteria.filters.group.conditions.count, 3)
         XCTAssertEqual(folder.criteria.filters.globs, ["/**/Contracts/**/*.docx", "/**2026*/**/*"])
     }

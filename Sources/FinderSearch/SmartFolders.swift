@@ -6,6 +6,7 @@ struct SmartFolder: Codable, Equatable, Identifiable {
     var criteria: SearchCriteria
     var sort: FileSort?
     var ascending: Bool?
+    var grouping: ResultGrouping?
 
     var route: String { "smart:" + id.uuidString }
 }
