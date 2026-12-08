@@ -26,7 +26,7 @@ struct SearchFilterBar: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             scopeBar
 
             if expanded {
@@ -43,7 +43,7 @@ struct SearchFilterBar: View {
         .font(.system(size: 12))
         .disabled(model.busy)
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor))
         .overlay(alignment: .bottom) { Divider() }
@@ -54,12 +54,12 @@ struct SearchFilterBar: View {
         return ScrollView(.vertical, showsIndicators: true) {
             SearchRuleGroupEditor(group: $model.filters.group, clear: clear)
                 .padding(.trailing, 4)
-                .padding(.vertical, 2)
+                .padding(.vertical, 3)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     ruleListHeight = height
                 }
         }
-        .frame(height: min(250, max(28, ruleListHeight)))
+        .frame(height: min(250, max(34, ruleListHeight)))
         .onSubmit { model.submitSearch() }
     }
 
@@ -188,51 +188,68 @@ private struct SearchRuleGroupEditor: View {
     var remove: (() -> Void)? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            actions
+        VStack(alignment: .leading, spacing: 10) {
+            header
             if !group.conditions.isEmpty { rules }
         }
     }
 
-    private var actions: some View {
-        HStack(spacing: 12) {
-            if !group.conditions.isEmpty {
-                HStack(spacing: 5) {
-                    Text("Match").foregroundStyle(.secondary).accessibilityHidden(true)
-                    FilterMenu("Match", value: matchTitle(group.mode)) {
-                        Picker("Match", selection: $group.mode) {
-                            ForEach(SearchMatchMode.allCases, id: \.self) { Text(matchTitle($0)).tag($0) }
-                        }
-                        .pickerStyle(.inline)
-                    }
-                    .fixedSize()
+    private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) {
+                if !group.conditions.isEmpty {
+                    matchControl
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                actions
             }
-
-            Button {
-                group.conditions.append(.rule(SearchRule()))
-            } label: { Label("Add Rule", systemImage: "plus") }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.primary)
-                .fixedSize()
-            Button {
-                group.conditions.append(.group(SearchRuleGroup(mode: .any, conditions: [.rule(SearchRule())])))
-            } label: { Label("Add Group", systemImage: "rectangle.stack.badge.plus") }
-                .buttonStyle(.borderless)
-                .fixedSize()
-            if group.conditions.isEmpty { Spacer(minLength: 0) }
-            if let clear {
-                Button("Clear Filters", action: clear).buttonStyle(.borderless).fixedSize()
-            }
-            if let remove {
-                FilterRemoveButton("Remove group", action: remove)
+            VStack(alignment: .leading, spacing: 8) {
+                if !group.conditions.isEmpty { matchControl }
+                actions
             }
         }
     }
 
+    private var matchControl: some View {
+        HStack(spacing: 8) {
+            Text("Match").foregroundStyle(.secondary).accessibilityHidden(true)
+            Picker("Match", selection: $group.mode) {
+                ForEach(SearchMatchMode.allCases, id: \.self) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 170)
+            .help("Choose whether results must match all, any, or none of the rules")
+        }
+        .fixedSize()
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            Button {
+                group.conditions.append(.rule(SearchRule()))
+            } label: { Label("Add Rule", systemImage: "plus") }
+                .buttonStyle(RuleActionStyle(emphasized: true))
+            Button {
+                group.conditions.append(.group(SearchRuleGroup(mode: .any, conditions: [.rule(SearchRule())])))
+            } label: { Label("Add Group", systemImage: "rectangle.stack.badge.plus") }
+                .buttonStyle(RuleActionStyle())
+            if let clear {
+                Divider().frame(height: 17).padding(.leading, 3)
+                Button("Clear Filters", action: clear).buttonStyle(RuleActionStyle())
+            }
+            if let remove {
+                Divider().frame(height: 17).padding(.leading, 3)
+                FilterRemoveButton("Remove group", action: remove)
+            }
+        }
+        .fixedSize()
+    }
+
     private var rules: some View {
-        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 5) {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 7) {
             if group.conditions.contains(where: { if case .rule = $0 { return true }; return false }) {
                 GridRow {
                     columnTitle("Attribute")
@@ -279,13 +296,26 @@ private struct SearchRuleGroupEditor: View {
             .padding(.leading, 7)
             .accessibilityHidden(true)
     }
+}
 
-    private func matchTitle(_ mode: SearchMatchMode) -> String {
-        switch mode {
-        case .all: "All rules"
-        case .any: "Any rule"
-        case .none: "No rules"
-        }
+private struct RuleActionStyle: ButtonStyle {
+    var emphasized = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(emphasized ? .medium : .regular)
+            .foregroundStyle(emphasized ? .primary : .secondary)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background {
+                if emphasized || configuration.isPressed {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(.quaternary.opacity(configuration.isPressed ? 1 : 0.65))
+                }
+            }
+            .opacity(isEnabled ? 1 : 0.5)
+            .contentShape(Rectangle())
     }
 }
 
