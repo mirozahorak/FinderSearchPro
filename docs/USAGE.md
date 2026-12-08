@@ -136,6 +136,10 @@ not intentionally download cloud file contents.
   **Indexed Text**, **Page Count**, or **Pixel Width**. Each preset offers
   comparisons for its value type. Choose **Custom Attribute…** to enter
   a Spotlight key, including a key supplied by a metadata importer.
+  Search hides dot-prefixed items and folder contents unless you turn on
+  **Show Hidden Files**. Under **Filters**, enable **Include Package and App
+  Container Contents** to find indexed files inside app bundles, other packages,
+  or app-data containers. The app or package itself can still appear in search.
   Search displays indexed metadata without loading file tags, custom file
   icons, or thumbnails in the background. Select a result and press Space
   for Quick Look.

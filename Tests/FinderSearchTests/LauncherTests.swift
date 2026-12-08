@@ -54,7 +54,7 @@ final class LauncherTests: XCTestCase {
         let engine = LauncherFixtureEngine(hits: [makeHit(appPath)] + files)
         let handoff = LauncherBrowserSearch(engine: engine, applications: catalog)
 
-        let reply = try await handoff.request(["q": "preview", "limit": 500])
+        let reply = try await handoff.request(SearchCriteria(query: "preview").request(limit: 500))
         let requestedLimit = await engine.requestedLimit
         XCTAssertEqual(requestedLimit, 500)
         let paths = reply.hits?.map(\.path)
@@ -70,7 +70,7 @@ final class LauncherTests: XCTestCase {
         let engine = LauncherFixtureEngine(hits: [], error: "indexing: building")
         let handoff = LauncherBrowserSearch(engine: engine, applications: catalog)
 
-        let reply = try await handoff.request(["q": "preview", "limit": 500])
+        let reply = try await handoff.request(SearchCriteria(query: "preview").request(limit: 500))
         XCTAssertTrue(reply.ok)
         XCTAssertEqual(reply.hits?.map(\.name), ["Preview.app"])
         XCTAssertEqual(reply.error, "indexing: building")

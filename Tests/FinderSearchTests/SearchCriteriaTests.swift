@@ -13,7 +13,8 @@ final class SearchCriteriaTests: XCTestCase {
         XCTAssertEqual(request["in"] as? String, "/Volumes/Projects")
         XCTAssertEqual(request["type"] as? String, "doc")
         XCTAssertEqual(request["glob"] as? [String],
-                       ["/**/Contracts \\[EU\\]/**/*.docx", "/{**/Clients/2026,Clients/2026}**"])
+                       ["/**/Contracts \\[EU\\]/**/*.docx", "/{**/Clients/2026,Clients/2026}**"]
+                           + SearchCriteria.containerExclusions + SearchCriteria.hiddenExclusions)
         XCTAssertEqual(request["limit"] as? Int, 500)
     }
 
@@ -35,7 +36,7 @@ final class SearchCriteriaTests: XCTestCase {
         XCTAssertFalse(model.ascending)
         await fulfillment(of: [sent], timeout: 2)
         let captured = await engine.filters
-        XCTAssertEqual(captured, filters.globs)
+        XCTAssertEqual(captured, criteria.request(limit: 1_000)["glob"] as? [String])
 
         model.filters = SearchFilters()
         XCTAssertFalse(model.isSearch)
@@ -51,6 +52,7 @@ final class SearchCriteriaTests: XCTestCase {
         store.save(saved)
         saved.name = "Contracts"
         saved.criteria.filters = SearchFilters(folderName: "Contracts")
+        saved.criteria.filters.includeContainerContents = true
         saved.sort = .size
         saved.ascending = false
         store.save(saved)
@@ -101,6 +103,21 @@ final class SearchCriteriaTests: XCTestCase {
         XCTAssertEqual(BrowserPreferences.scope(for: folder, defaults: defaults), chosenScope)
         defaults.set(BrowserPreferences.Scope.currentFolder.rawValue, forKey: BrowserPreferences.searchScopeKey)
         XCTAssertEqual(BrowserPreferences.scope(for: folder, defaults: defaults), folder.path)
+    }
+
+    func testPackageContentsAndHiddenItemsHaveIndependentSearchOptions() throws {
+        var criteria = SearchCriteria(query: "Info")
+        XCTAssertEqual(criteria.request(limit: 16)["glob"] as? [String],
+                       SearchCriteria.containerExclusions + SearchCriteria.hiddenExclusions)
+
+        criteria.filters.includeContainerContents = true
+        XCTAssertEqual(criteria.request(limit: 16)["glob"] as? [String], SearchCriteria.hiddenExclusions)
+
+        criteria.showHidden = true
+        XCTAssertNil(criteria.request(limit: 16)["glob"])
+
+        criteria.filters.includeContainerContents = false
+        XCTAssertEqual(criteria.request(limit: 16)["glob"] as? [String], SearchCriteria.containerExclusions)
     }
 
     func testNestedAllAnyAndNoneGroupsMatchIndexedResults() throws {

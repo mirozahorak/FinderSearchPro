@@ -2,6 +2,7 @@ import Foundation
 
 struct SearchFilters: Codable, Equatable {
     var group: SearchRuleGroup
+    var includeContainerContents = false
 
     init(fileExtension: String = "", folderName: String = "", pathContains: String = "") {
         let legacy = [
@@ -12,7 +13,9 @@ struct SearchFilters: Codable, Equatable {
         group = SearchRuleGroup(conditions: legacy.filter(\.isActive).map(SearchCondition.rule))
     }
 
-    private enum CodingKeys: String, CodingKey { case group, fileExtension, folderName, pathContains }
+    private enum CodingKeys: String, CodingKey {
+        case group, includeContainerContents, fileExtension, folderName, pathContains
+    }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -25,11 +28,13 @@ struct SearchFilters: Codable, Equatable {
                 folderName: values.decodeIfPresent(String.self, forKey: .folderName) ?? "",
                 pathContains: values.decodeIfPresent(String.self, forKey: .pathContains) ?? "")
         }
+        includeContainerContents = try values.decodeIfPresent(Bool.self, forKey: .includeContainerContents) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(group, forKey: .group)
+        try values.encode(includeContainerContents, forKey: .includeContainerContents)
     }
 
     var isEmpty: Bool { group.isEmpty }
@@ -67,6 +72,13 @@ struct SearchFilters: Codable, Equatable {
 }
 
 struct SearchCriteria: Codable, Equatable {
+    static let containerExclusions = [
+        "!/**/*.{app,appex,bundle,framework,plugin,xpc,systemextension,kext,photoslibrary,photolibrary,xcodeproj,xcworkspace}/**/*",
+        "!/**/Library/{Containers,Group Containers}/**/*",
+    ]
+    static let hiddenExclusions = ["!/**/.*", "!/**/.*/**/*"]
+    static let visibilityExclusions = Set(containerExclusions + hiddenExclusions)
+
     var query = ""
     var scope = ""
     var kind = ""
@@ -81,7 +93,9 @@ struct SearchCriteria: Codable, Equatable {
         case "dir", "file": fields["kind"] = kind
         default: fields["type"] = kind
         }
-        let globs = filters.globs
+        var globs = filters.globs
+        if !filters.includeContainerContents { globs += Self.containerExclusions }
+        if !showHidden { globs += Self.hiddenExclusions }
         if !globs.isEmpty { fields["glob"] = globs }
         return fields
     }

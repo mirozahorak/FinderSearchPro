@@ -72,6 +72,8 @@ struct SearchFilterBar: View {
 
             if expanded {
                 Divider()
+                Toggle("Include Package and App Container Contents", isOn: $model.filters.includeContainerContents)
+                    .help("Search inside app bundles, other packages, and app-data containers where indexed.")
                 ScrollView {
                     SearchRuleGroupEditor(group: $model.filters.group)
                         .padding(.trailing, 4)
@@ -85,7 +87,9 @@ struct SearchFilterBar: View {
                 if let error = model.filters.group.validationError {
                     Text(error).foregroundStyle(.red)
                 }
-                if !model.filters.group.conditions.isEmpty || !model.fileType.isEmpty {
+                if !model.filters.group.conditions.isEmpty || !model.fileType.isEmpty
+                    || model.filters.includeContainerContents
+                {
                     Button("Clear Filters") { model.clearSearchFilters() }
                 }
             }

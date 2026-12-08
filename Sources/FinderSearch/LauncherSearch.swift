@@ -98,7 +98,8 @@ struct LauncherBrowserSearch: SearchService {
 
     func request(_ fields: [String: Any]) async throws -> Reply {
         guard fields["op"] == nil, fields["in"] == nil, fields["kind"] == nil,
-            fields["glob"] == nil, fields["offset"] == nil,
+            fields["offset"] == nil,
+            (fields["glob"] as? [String] ?? []).allSatisfy(SearchCriteria.visibilityExclusions.contains),
             fields["type"] == nil, let query = fields["q"] as? String,
             let limit = fields["limit"] as? Int
         else { return try await engine.request(fields) }
@@ -157,7 +158,7 @@ struct LauncherBrowserSearch: SearchService {
         searchTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(50))
-                let fields: [String: Any] = ["q": query, "limit": 16]
+                let fields = SearchCriteria(query: query).request(limit: 16)
                 async let firstReply = engine.request(fields)
                 let apps = await applications.matching(query, limit: 4)
                 try Task.checkCancellation()
