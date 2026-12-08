@@ -137,6 +137,9 @@ not intentionally download cloud file contents.
   **Indexed Text**, **Page Count**, or **Pixel Width**. Each preset offers
   comparisons for its value type. Choose **Custom Attribute…** to enter
   a Spotlight key, including a key supplied by a metadata importer.
+  Control-click a search result and choose **Refine Search** to keep its
+  extension, narrow to its enclosing folder, or exclude that folder and its
+  subfolders. The shortcut adds a rule to the current search.
   Search hides dot-prefixed items and folder contents unless you turn on
   **Show Hidden Files**. Under **Filters**, enable **Include Package and App
   Container Contents** to find indexed files inside app bundles, other packages,

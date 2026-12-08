@@ -176,6 +176,28 @@ final class SearchCriteriaTests: XCTestCase {
         XCTAssertTrue(SearchFilters(pathContains: "/").globs.isEmpty)
     }
 
+    func testResultRefinementsPreserveExistingGroupsAndDistinguishSiblingFolders() throws {
+        func file(_ path: String) -> Hit {
+            Hit(path: path, kind: "file", size: 0, mtime: 0, score: 0)
+        }
+        let options = SearchRefinement.options(for: file("/Work/Archive/old.pdf"))
+        var filters = SearchFilters()
+        filters.group = SearchRuleGroup(mode: .any, conditions: [
+            .rule(SearchRule(field: .name, comparison: .beginsWith, value: "draft")),
+            .rule(SearchRule(field: .name, comparison: .beginsWith, value: "final")),
+        ])
+
+        try XCTUnwrap(options.first).apply(to: &filters)
+        try XCTUnwrap(options.last).apply(to: &filters)
+        let matches = try XCTUnwrap(filters.group.predicate(now: Date(), calendar: .current))
+        XCTAssertTrue(matches(file("/Work/draft.pdf")))
+        XCTAssertTrue(matches(file("/Work/Archive Notes/final.pdf")))
+        XCTAssertFalse(matches(file("/Work/Archive/final.pdf")))
+        XCTAssertFalse(matches(file("/Work/Archive/2026/draft.pdf")))
+        XCTAssertFalse(matches(file("/Work/draft.docx")))
+        XCTAssertFalse(matches(file("/Work/random.pdf")))
+    }
+
     func testRuleSearchContinuesPastPagesWithNoMatches() async throws {
         let engine = PagedFilterEngine()
         var filters = SearchFilters()

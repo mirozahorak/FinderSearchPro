@@ -10,6 +10,7 @@ import AppKit
     let focusFiles: () -> Void
     let newTab: (URL) -> Void
     var addFavorite: (URL) -> Void = { _ in }
+    var refineSearch: ((SearchRefinement) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView { makeView(coordinator: context.coordinator) }
@@ -365,6 +366,16 @@ import AppKit
             }
             add("Quick Look") { model.preview = hit }
             add("Open Enclosing Folder") { model.navigate(hit.url.deletingLastPathComponent()) }
+            if model.isSearch, let refine = parent.refineSearch {
+                let refinements = NSMenu()
+                refinements.autoenablesItems = false
+                for refinement in SearchRefinement.options(for: hit) {
+                    add(refinement.title, enabled: !model.busy, to: refinements) { refine(refinement) }
+                }
+                let item = NSMenuItem(title: "Refine Search", action: nil, keyEquivalent: "")
+                item.submenu = refinements
+                menu.addItem(item)
+            }
             menu.addItem(.separator())
             add("Get Info") { model.info() }
             add("Rename…", enabled: !model.busy) { model.renameItems() }

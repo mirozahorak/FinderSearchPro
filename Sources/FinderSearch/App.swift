@@ -547,7 +547,7 @@ struct BrowserView: View {
     private var fileTable: some View {
         FileList(
             model: model, focusFiles: focusFiles, newTab: { workspace.newTab($0) },
-            addFavorite: { workspace.addFavorite($0) })
+            addFavorite: { workspace.addFavorite($0) }, refineSearch: refineSearch)
     }
     private var pathBar: some View {
         VStack(spacing: 0) {
@@ -669,6 +669,14 @@ struct BrowserView: View {
         Button("Open in New Tab") { workspace.newTab(hit.url) }.disabled(!hit.isFolder)
         Button("Quick Look") { model.preview = hit }
         Button("Open Enclosing Folder") { model.navigate(hit.url.deletingLastPathComponent()) }
+        if model.isSearch {
+            Menu("Refine Search") {
+                ForEach(SearchRefinement.options(for: hit)) { refinement in
+                    Button(refinement.title) { refineSearch(refinement) }
+                }
+            }
+            .disabled(model.busy)
+        }
         Divider()
         Button("Get Info") {
             contextual(hit); model.info()
@@ -705,6 +713,13 @@ struct BrowserView: View {
     }
     private func contextual(_ hit: Hit) {
         if !model.selection.contains(hit.path) { model.selection = [hit.path] }
+    }
+    private func refineSearch(_ refinement: SearchRefinement) {
+        guard model.isSearch, !model.busy else { return }
+        var filters = model.filters
+        refinement.apply(to: &filters)
+        model.filters = filters
+        showFilters = true
     }
     private func focusFiles() {
         keyboardFocus = nil; fileNavigationActive = true
